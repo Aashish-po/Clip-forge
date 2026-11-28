@@ -6,7 +6,7 @@ import tempfile
 import threading
 import time
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp()
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp()
 sys.path.insert(0, sys.argv[1])
 from app import config, jobs, load  # noqa: E402
 

@@ -1,9 +1,9 @@
 """Sending account emails (verify your address, reset your password) over SMTP.
 
 Works with any provider that offers SMTP: Resend, Postmark, Brevo, Amazon SES, Google Workspace and so on. Set
-CLIPFORGE_SMTP_HOST, CLIPFORGE_SMTP_PORT (587), CLIPFORGE_SMTP_USER, CLIPFORGE_SMTP_PASSWORD_FILE (a file holding the
-password or API key) and CLIPFORGE_MAIL_FROM ("Clipforge <hello@yourdomain.com>"). Without them nothing is sent and the
-link is written to the server log instead, which is enough for running Clipforge on your own machine."""
+CLIPGRID_SMTP_HOST, CLIPGRID_SMTP_PORT (587), CLIPGRID_SMTP_USER, CLIPGRID_SMTP_PASSWORD_FILE (a file holding the
+password or API key) and CLIPGRID_MAIL_FROM ("ClipGrid <hello@yourdomain.com>"). Without them nothing is sent and the
+link is written to the server log instead, which is enough for running ClipGrid on your own machine."""
 
 import html
 import logging
@@ -16,17 +16,15 @@ from typing import Any, cast
 
 from . import config
 
-log = logging.getLogger("clipforge.mail")
+log = logging.getLogger("clipgrid.mail")
 
 
 def ready() -> bool:
     return bool(config.SMTP_HOST and config.MAIL_FROM)
 
 
-LOGO = (
-    config.ROOT / "ui" / "brand" / "logo-email.png"
-)  # PNG: email apps don't show SVG
-LOGO_CID = "clipforge-logo"
+LOGO = config.ROOT / "ui" / "brand" / "logo-email.png"  # PNG: email apps don't show SVG
+LOGO_CID = "clipgrid-logo"
 
 
 def _html(
@@ -52,7 +50,7 @@ def _html(
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4EEEA"><tr><td align="center" style="padding:36px 14px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
     <tr><td style="padding:0 6px 22px"><a href="{e(site)}" style="text-decoration:none">
-      <img src="{e(logo_src)}" width="138" height="38" alt="Clipforge" style="display:block;border:0;width:138px;height:38px"></a></td></tr>
+      <img src="{e(logo_src)}" width="138" height="38" alt="ClipGrid" style="display:block;border:0;width:138px;height:38px"></a></td></tr>
     <tr><td style="background:#ffffff;border-radius:18px;border:1px solid #EAE2DC;padding:36px 34px">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
         <tr><td style="font-family:{font};font-size:24px;line-height:1.25;font-weight:700;color:#2A1A12;padding-bottom:12px">{e(title)}</td></tr>
@@ -66,8 +64,8 @@ def _html(
           Button not working? Copy this link into your browser:<br><a href="{e(link)}" style="color:#A9480A;word-break:break-all">{e(link)}</a></td></tr>
       </table></td></tr>
     <tr><td align="center" style="padding:24px 10px 0;font-family:{font};font-size:12px;line-height:1.7;color:#9C8A7E">
-      You're getting this because of your Clipforge account. We only email you about your account.<br>
-      <a href="{e(site)}" style="color:#7A6A60;text-decoration:underline">Clipforge</a> &nbsp;·&nbsp;
+      You're getting this because of your ClipGrid account. We only email you about your account.<br>
+      <a href="{e(site)}" style="color:#7A6A60;text-decoration:underline">ClipGrid</a> &nbsp;·&nbsp;
       <a href="{e(site)}/privacy" style="color:#7A6A60;text-decoration:underline">Privacy</a> &nbsp;·&nbsp;
       <a href="{e(site)}/terms" style="color:#7A6A60;text-decoration:underline">Terms</a></td></tr>
   </table></td></tr></table></body></html>"""
@@ -75,7 +73,7 @@ def _html(
 
 def preview(
     title: str = "Confirm your email",
-    intro: str = "Thanks for joining Clipforge. Confirm this is your email address to start clipping.",
+    intro: str = "Thanks for joining ClipGrid. Confirm this is your email address to start clipping.",
     button: str = "Confirm my email",
     link: str | None = None,
     outro: str = "The link works for 3 days. If you didn't sign up, you can ignore this email.",
@@ -111,11 +109,11 @@ def send(
         if config.HTTPS:  # a real site: a sign-in link must never sit in a log file
             log.warning("Email not set up, so nothing was sent: %s", subject)
         else:  # on your own computer the link is printed so you can use it
-            print(f"[Clipforge mail] {subject} for {to}: {link}", flush=True)
+            print(f"[ClipGrid mail] {subject} for {to}: {link}", flush=True)
         return False
     msg = EmailMessage()
     name, addr = parseaddr(config.MAIL_FROM)
-    msg["From"] = formataddr((name or "Clipforge", addr))
+    msg["From"] = formataddr((name or "ClipGrid", addr))
     msg["To"] = to
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid(domain=addr.split("@")[-1] if "@" in addr else None)
@@ -128,7 +126,7 @@ def send(
             maintype="image",
             subtype="png",
             cid=f"<{LOGO_CID}>",
-            filename="clipforge.png",
+            filename="clipgrid.png",
             disposition="inline",
         )
 
@@ -153,7 +151,7 @@ def send(
         except Exception as e:  # noqa: BLE001
             log.error("Could not send %r to %s: %s", subject, to, e)
             print(
-                f"[Clipforge mail] could not send {subject!r} to {to}: {e}", flush=True
+                f"[ClipGrid mail] could not send {subject!r} to {to}: {e}", flush=True
             )
 
     threading.Thread(target=work, daemon=True).start()

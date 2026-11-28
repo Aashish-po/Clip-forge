@@ -31,7 +31,7 @@ export default function Login() {
     <div className="min-h-screen bg-[#0B100E] flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-[#121916] rounded-xl border border-[#26312D] p-8">
         <h2 className="text-2xl font-bold text-[#EAF0ED] mb-6 text-center">
-          Sign in to Clipforge
+          Sign in to ClipGrid
         </h2>
 
         <form onSubmit={handleSubmit} className="space-y-4">

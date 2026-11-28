@@ -241,7 +241,7 @@ stage_runs = sa.Table(
 
 def init() -> None:
     meta.create_all(engine)
-    # Add columns that newer versions of Clipforge introduce, to databases made by older ones.
+    # Add columns that newer versions of ClipGrid introduce, to databases made by older ones.
     insp = sa.inspect(engine)
     if insp.has_table("users"):
         cols = {str(c["name"]) for c in insp.get_columns("users")}

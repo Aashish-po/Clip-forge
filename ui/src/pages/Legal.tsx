@@ -70,7 +70,7 @@ export default function Legal({ page }: LegalProps) {
             to="/"
             className="inline-block text-sm text-[#17C37B] hover:underline"
           >
-            ← Back to Clipforge
+            ← Back to ClipGrid
           </Link>
         </div>
       </div>
@@ -79,7 +79,7 @@ export default function Legal({ page }: LegalProps) {
 
   if (!meta) return null;
 
-  const orgName = meta.name || "Clipforge";
+  const orgName = meta.name || "ClipGrid";
   const siteUrl = meta.site || window.location.origin;
   const governingLaw = meta.law || "applicable local law";
 
@@ -105,7 +105,7 @@ export default function Legal({ page }: LegalProps) {
 
           <footer className="mt-10 pt-8 border-t border-[#26312D] text-sm text-[#8A9A94] flex flex-wrap items-center justify-between gap-4">
             <Link to="/" className="text-[#17C37B] hover:underline">
-              ← Back to Clipforge
+              ← Back to ClipGrid
             </Link>
             <div className="flex items-center gap-4">
               <Link to="/privacy" className="hover:text-[#EAF0ED]">

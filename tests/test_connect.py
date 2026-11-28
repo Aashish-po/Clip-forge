@@ -9,19 +9,19 @@ import time
 from urllib.parse import parse_qs, urlparse
 import shutil
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-connect-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-connect-")
 os.environ.update(
     DATABASE_URL="",
-    CLIPFORGE_ACCOUNTS="1",
-    CLIPFORGE_PUBLIC_URL="https://clips.example.com",
-    CLIPFORGE_VERIFY_EMAIL="0",
+    CLIPGRID_ACCOUNTS="1",
+    CLIPGRID_PUBLIC_URL="https://clips.example.com",
+    CLIPGRID_VERIFY_EMAIL="0",
     GOOGLE_CLIENT_ID="",
     GOOGLE_CLIENT_SECRET="",
     GOOGLE_CLIENT_FILE="",
-    CLIPFORGE_IG_APP_ID="",
-    CLIPFORGE_IG_APP_SECRET="",
-    CLIPFORGE_TIKTOK_CLIENT_KEY="",
-    CLIPFORGE_TIKTOK_CLIENT_SECRET="",
+    CLIPGRID_IG_APP_ID="",
+    CLIPGRID_IG_APP_SECRET="",
+    CLIPGRID_TIKTOK_CLIENT_KEY="",
+    CLIPGRID_TIKTOK_CLIENT_SECRET="",
 )
 sys.path.insert(0, ".")
 from app import media
@@ -515,5 +515,5 @@ print("ALL PASSED" if not fails else f"{len(fails)} failed")
 
 
 db.engine.dispose()
-shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 sys.exit(1 if fails else 0)

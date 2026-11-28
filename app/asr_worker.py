@@ -1,10 +1,10 @@
 """The speech-to-text machine: a tiny service that turns pieces of audio into words, meant for a machine with a
-graphics card. The main Clipforge server sends it pieces and gets the words back (see app/transcribe.py).
+graphics card. The main ClipGrid server sends it pieces and gets the words back (see app/transcribe.py).
 
 Run with:  python -m app.asr_worker
-Settings:  CLIPFORGE_ASR_PROVIDER=cuda, CLIPFORGE_ASR_TOKEN=<shared secret>, CLIPFORGE_ASR_PORT (9000),
-           CLIPFORGE_ASR_BATCH (pieces decoded together on the card, default 16),
-           CLIPFORGE_ASR_LANGS (the spoken languages it has models for, e.g. "en,ar"; default "en")
+Settings:  CLIPGRID_ASR_PROVIDER=cuda, CLIPGRID_ASR_TOKEN=<shared secret>, CLIPGRID_ASR_PORT (9000),
+           CLIPGRID_ASR_BATCH (pieces decoded together on the card, default 16),
+           CLIPGRID_ASR_LANGS (the spoken languages it has models for, e.g. "en,ar"; default "en")
 
 It holds nothing: no accounts, no files, no database. It only answers on the private network, and only to callers
 that know the shared secret."""
@@ -21,9 +21,9 @@ from fastapi import FastAPI, HTTPException, Request
 
 from . import fetch_model, transcribe
 
-TOKEN = os.environ.get("CLIPFORGE_ASR_TOKEN", "").strip()
-PORT = int(os.environ.get("CLIPFORGE_ASR_PORT", "9000"))
-CARD_BATCH = int(os.environ.get("CLIPFORGE_ASR_BATCH", "16"))
+TOKEN = os.environ.get("CLIPGRID_ASR_TOKEN", "").strip()
+PORT = int(os.environ.get("CLIPGRID_ASR_PORT", "9000"))
+CARD_BATCH = int(os.environ.get("CLIPGRID_ASR_BATCH", "16"))
 MAX_BODY = (
     64 * 1024 * 1024
 )  # about 33 minutes of sound in one request: far more than is ever sent
@@ -32,7 +32,7 @@ MAX_PIECE = 16000 * 40  # a piece is 12 to 24 seconds; 40 is the ceiling
 # pieces itself, so a video is never transcribed with the wrong language's model.
 LANGS = [
     x
-    for x in (s.strip() for s in os.environ.get("CLIPFORGE_ASR_LANGS", "en").split(","))
+    for x in (s.strip() for s in os.environ.get("CLIPGRID_ASR_LANGS", "en").split(","))
     if fetch_model.known(x)
 ] or ["en"]
 
@@ -106,7 +106,7 @@ async def decode(request: Request) -> dict[str, Any]:
 def main() -> None:
     if not TOKEN:
         raise SystemExit(
-            "Set CLIPFORGE_ASR_TOKEN: the speech machine refuses to start without a shared secret."
+            "Set CLIPGRID_ASR_TOKEN: the speech machine refuses to start without a shared secret."
         )
     for lang in (
         LANGS
@@ -119,7 +119,7 @@ def main() -> None:
     )
     uvicorn.run(
         app,
-        host=os.environ.get("CLIPFORGE_ASR_HOST", "0.0.0.0"),
+        host=os.environ.get("CLIPGRID_ASR_HOST", "0.0.0.0"),
         port=PORT,
         log_level="warning",
     )

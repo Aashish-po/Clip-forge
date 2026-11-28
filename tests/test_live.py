@@ -9,7 +9,7 @@ import threading
 import time
 import shutil
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-live-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-live-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
 import yt_dlp
@@ -164,5 +164,5 @@ with ctx.as_user(u.id):
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
 
-shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 sys.exit(1 if fails else 0)

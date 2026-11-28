@@ -1368,7 +1368,7 @@ def start_session(creator: dict[str, Any], url: str | None = None) -> dict[str, 
         )
     if len(active()) >= config.MAX_LIVE_TOTAL or (active() and load.busy()):
         raise ValueError(
-            "Clipforge is recording as many streams as it can right now. Try again in a little while."
+            "ClipGrid is recording as many streams as it can right now. Try again in a little while."
         )
     from . import fetch_model, tools
 

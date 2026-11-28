@@ -3,12 +3,12 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.backends._legacy:_Backend"
 
 [project]
-name = "clipforge"
+name = "clipgrid"
 version = "1.0.0"
 description = "AI video clipping web application"
 
 [project.scripts]
-clipforge = "src.clipforge.__init__:main"
+clipgrid = "src.clipgrid.__init__:main"
 
 [tool.mypy]
 strict = true

@@ -7,14 +7,14 @@ import tempfile
 from pathlib import Path
 import shutil
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-upd-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-upd-")
 os.environ.update(
-    CLIPFORGE_UPDATE_CHECK="1",
+    CLIPGRID_UPDATE_CHECK="1",
     DATABASE_URL="",
-    CLIPFORGE_ACCOUNTS="0",
-    CLIPFORGE_PUBLIC_URL="http://127.0.0.1:8090",
-    CLIPFORGE_AI_KEY="",
-    CLIPFORGE_AI_MODELS="",
+    CLIPGRID_ACCOUNTS="0",
+    CLIPGRID_PUBLIC_URL="http://127.0.0.1:8090",
+    CLIPGRID_AI_KEY="",
+    CLIPGRID_AI_MODELS="",
 )
 sys.path.insert(0, ".")
 from fastapi.testclient import TestClient
@@ -82,7 +82,7 @@ def fake_get(url, timeout=None, headers=None, params=None):
 
 updates.httpx.get = fake_get
 here = updates.RUNNING
-check("the version Clipforge started on is remembered", len(here), 40)
+check("the version ClipGrid started on is remembered", len(here), 40)
 NEWER, NEWEST = "1" * 40, "2" * 40
 two = R(
     200,
@@ -124,7 +124,7 @@ asked.clear()
 gh.update(top=NEWER, compare=two)
 got = updates.check(force=True)
 check(
-    "a new commit is noticed while Clipforge is running, with no restart",
+    "a new commit is noticed while ClipGrid is running, with no restart",
     (got["behind"], got["latest"], got["current"], got["restart"]),
     (2, "1111111", here[:7], False),
 )
@@ -199,7 +199,7 @@ st = c.get("/api/status").json()
 check("the owner's dashboard gets the notice", (st["update"] or {}).get("behind"), 2)
 updates.ON = False
 check(
-    "CLIPFORGE_UPDATE_CHECK=0: never asks, never tells",
+    "CLIPGRID_UPDATE_CHECK=0: never asks, never tells",
     (updates.check(force=True), c.get("/api/status").json()["update"]),
     (None, None),
 )
@@ -207,6 +207,6 @@ check(
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
 
 db.engine.dispose()
-shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 shutil.rmtree(fake, ignore_errors=True)
 sys.exit(1 if fails else 0)

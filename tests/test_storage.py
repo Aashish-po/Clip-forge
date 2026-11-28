@@ -1,4 +1,4 @@
-"""Clipforge's folder: said plainly when its drive is full, and movable. A move is chosen in the dashboard and done at
+"""ClipGrid's folder: said plainly when its drive is full, and movable. A move is chosen in the dashboard and done at
 the next start, before anything is open. Uses its own temporary folders; nothing else is touched."""
 
 import json
@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 import shutil
 
-base = Path(tempfile.mkdtemp(prefix="clipforge-test-"))
+base = Path(tempfile.mkdtemp(prefix="clipgrid-test-"))
 old = base / "old"
 new = base / "new"
 pointer = base / "storage.json"
@@ -18,12 +18,12 @@ pointer = base / "storage.json"
 old.mkdir(parents=True, exist_ok=True)
 pointer.write_text(json.dumps({"path": str(old.resolve())}), encoding="utf-8")
 
-os.environ.pop("CLIPFORGE_DATA", None)
-os.environ.pop("CLIPFORGE_MODELS", None)
+os.environ.pop("CLIPGRID_DATA", None)
+os.environ.pop("CLIPGRID_MODELS", None)
 os.environ["DATABASE_URL"] = ""
-os.environ["CLIPFORGE_STORAGE_FILE"] = str(pointer)
-os.environ["CLIPFORGE_ACCOUNTS"] = "0"
-os.environ["CLIPFORGE_PUBLIC_URL"] = "http://127.0.0.1:8090"
+os.environ["CLIPGRID_STORAGE_FILE"] = str(pointer)
+os.environ["CLIPGRID_ACCOUNTS"] = "0"
+os.environ["CLIPGRID_PUBLIC_URL"] = "http://127.0.0.1:8090"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import config, db, load, server, storage  # noqa: E402
@@ -57,12 +57,12 @@ ORIGIN = {"Origin": "http://127.0.0.1:8090"}
 storage._used["at"] = 0
 s = c.get("/api/storage").json()
 check(
-    "it shows the folder, how much Clipforge uses, and the room on the drive",
+    "it shows the folder, how much ClipGrid uses, and the room on the drive",
     (s["path"], storage.used_bytes(), s["free_gb"] > 0, s["fixed"]),
     (str(old.resolve()), lambda n: n >= 5000, True, False),
 )
 check(
-    "a folder window is only offered on the computer Clipforge runs on",
+    "a folder window is only offered on the computer ClipGrid runs on",
     (s["local"], c.post("/api/storage/open", headers=ORIGIN).status_code),
     (False, 400),
 )
@@ -116,7 +116,7 @@ check(
     (200, str(new.resolve()), str(old.resolve())),
 )
 check(
-    "nothing is moved while Clipforge is running",
+    "nothing is moved while ClipGrid is running",
     (old / "users" / "u_local" / "jobs" / "job1" / "clip01.mp4").is_file()
     and not (new / "users").exists(),
 )
@@ -128,7 +128,7 @@ check(
 put({"path": str(new), "move": True})
 db.engine.dispose()
 
-# ---- the next start: everything moves, then Clipforge carries on from the new folder
+# ---- the next start: everything moves, then ClipGrid carries on from the new folder
 env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
 code = "from app import config; print('USING', config.DATA_DIR)"
 out = subprocess.run(
@@ -145,7 +145,7 @@ check(
     (new / "users" / "u_local" / "jobs" / "job1" / "clip01.mp4").read_bytes()
     == b"v" * 5000,
 )
-check("the database went with them", (new / "clipforge.db").is_file())
+check("the database went with them", (new / "clipgrid.db").is_file())
 check("nothing is left in the old place", not old.exists() or not any(old.iterdir()))
 check(
     "the move is done once",
@@ -166,7 +166,7 @@ check(
     (False, True),
 )
 
-# ---- CLIPFORGE_DATA in .env wins, and then the dashboard cannot change it
+# ---- CLIPGRID_DATA in .env wins, and then the dashboard cannot change it
 out = subprocess.run(
     [
         sys.executable,
@@ -177,7 +177,7 @@ out = subprocess.run(
     ],
     capture_output=True,
     text=True,
-    env={**env, "CLIPFORGE_DATA": str(base / "from-env")},
+    env={**env, "CLIPGRID_DATA": str(base / "from-env")},
     encoding="utf-8",
     errors="replace",
 )

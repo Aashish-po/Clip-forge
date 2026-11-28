@@ -1,18 +1,18 @@
 name: 🐛 Bug Report
-description: Report a bug or unexpected behavior in ClipForge
+description: Report a bug or unexpected behavior in ClipGrid
 title: "[Bug]: "
 labels: ["bug", "triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug! Please check existing issues and [Discussions](https://github.com/Aashish-po/clipforge/discussions) first to avoid duplicates.
+        Thanks for taking the time to report a bug! Please check existing issues and [Discussions](https://github.com/Aashish-po/clipgrid/discussions) first to avoid duplicates.
 
   - type: dropdown
     id: component
     attributes:
       label: Affected Component
-      description: Which part of ClipForge is affected?
+      description: Which part of ClipGrid is affected?
       options:
         - Web UI / Frontend (React)
         - Backend API (FastAPI)

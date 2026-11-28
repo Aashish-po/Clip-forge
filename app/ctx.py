@@ -12,7 +12,7 @@ import contextvars
 from typing import Any, Callable
 
 _uid: contextvars.ContextVar[str | None] = contextvars.ContextVar(
-    "clipforge_uid", default=None
+    "clipgrid_uid", default=None
 )
 
 

@@ -1,6 +1,6 @@
-"""Turn AI4Bharat's IndicConformer speech models into the files Clipforge reads, and try them on real videos.
+"""Turn AI4Bharat's IndicConformer speech models into the files ClipGrid reads, and try them on real videos.
 
-This is run once by whoever publishes a language model, not by people using Clipforge. Clipforge itself only downloads
+This is run once by whoever publishes a language model, not by people using ClipGrid. ClipGrid itself only downloads
 the finished archive this makes.
 
 1. Make the model files (needs a separate Python with NVIDIA's NeMo toolkit; Linux or Google Colab is easiest):
@@ -10,13 +10,13 @@ the finished archive this makes.
        python tools/export_indic_model.py export ne
      This writes sherpa-onnx-nemo-indicconformer-hi-int8/ and its .tar.bz2, and likewise for ur and ne.
 
-2. Try it on a few videos or audio files (in Clipforge's own Python, with ffmpeg):
+2. Try it on a few videos or audio files (in ClipGrid's own Python, with ffmpeg):
        python tools/export_indic_model.py try sherpa-onnx-nemo-indicconformer-hi-int8 news.mp4 vlog.mp4 ...
      It prints what it heard, with the time of each word, so you can judge it by eye.
 
 The export follows the sherpa-onnx project's own recipe for NeMo hybrid transducer models
 (scripts/nemo/fast-conformer-hybrid-transducer-ctc in github.com/k2-fsa/sherpa-onnx, Apache 2.0). Only the
-"transducer" half of each model is kept: it is the same kind Clipforge already uses for English.
+"transducer" half of each model is kept: it is the same kind ClipGrid already uses for English.
 
 Each model is AI4Bharat's IndicConformer hybrid CTC/RNNT for one language, MIT license: it may be shared and used
 commercially as long as AI4Bharat is credited, which the README inside the archive does.
@@ -50,7 +50,7 @@ tags:
 - nemo
 ---
 
-# Hindi speech model for Clipforge
+# Hindi speech model for ClipGrid
 
 Converted for sherpa-onnx from AI4Bharat's **{source}**
 (https://huggingface.co/{source}), released by AI4Bharat under the MIT licence.
@@ -72,7 +72,7 @@ tags:
 - nemo
 ---
 
-# Urdu speech model for Clipforge
+# Urdu speech model for ClipGrid
 
 Converted for sherpa-onnx from AI4Bharat's **{source}**
 (https://huggingface.co/{source}), released by AI4Bharat under the MIT licence.
@@ -94,7 +94,7 @@ tags:
 - nemo
 ---
 
-# Nepali speech model for Clipforge
+# Nepali speech model for ClipGrid
 
 Converted for sherpa-onnx from AI4Bharat's **{source}**
 (https://huggingface.co/{source}), released by AI4Bharat under the MIT licence.
@@ -145,7 +145,7 @@ def export(lang: str, out: Path) -> None:
     )
     if not starts:
         print(
-            "WARNING: no piece starts with '▁'. Clipforge finds word boundaries that way, so check before publishing."
+            "WARNING: no piece starts with '▁'. ClipGrid finds word boundaries that way, so check before publishing."
         )
 
     model.change_decoding_strategy(decoder_type="rnnt")
@@ -185,7 +185,7 @@ def export(lang: str, out: Path) -> None:
     with tarfile.open(archive, "w:bz2") as t:
         t.add(
             out, arcname=name
-        )  # Clipforge expects one folder named after the model inside the archive
+        )  # ClipGrid expects one folder named after the model inside the archive
     size = sum(p.stat().st_size for p in out.iterdir()) / 1e6
     print(
         f"[{lang}] Done: {out} ({size:.0f} MB), packed as {archive} ({archive.stat().st_size / 1e6:.0f} MB)."
@@ -215,7 +215,7 @@ def try_files(folder: Path, files: list[str]) -> None:
 def _try_one(rec: Any, transcribe: Any, media: Any, f: Path, wav: Path) -> None:
     media.extract_audio(
         f, wav
-    )  # any video or audio file -> 16 kHz mono, as Clipforge does
+    )  # any video or audio file -> 16 kHz mono, as ClipGrid does
     audio = media.load_audio(wav)
     took = time.time()
     words: list[dict[str, Any]] = []
@@ -225,7 +225,7 @@ def _try_one(rec: Any, transcribe: Any, media: Any, f: Path, wav: Path) -> None:
             continue
         st = (
             rec.create_stream()
-        )  # decoded here directly, so Clipforge's own English model is never touched
+        )  # decoded here directly, so ClipGrid's own English model is never touched
         st.accept_waveform(16000, seg)
         rec.decode_stream(st)
         words += transcribe._words(

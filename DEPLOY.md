@@ -1,10 +1,10 @@
-# Deploying ClipForge
+# Deploying ClipGrid
 
-This guide covers production deployment of ClipForge on a Linux server using Docker Compose, including HTTPS, PostgreSQL, Bring-Your-Own (BYO) credentials, email configuration, Cloudflare support, and an optional GPU-accelerated transcription worker.
+This guide covers production deployment of ClipGrid on a Linux server using Docker Compose, including HTTPS, PostgreSQL, Bring-Your-Own (BYO) credentials, email configuration, Cloudflare support, and an optional GPU-accelerated transcription worker.
 
-ClipForge's production stack runs as three core services:
+ClipGrid's production stack runs as three core services:
 
-- ClipForge Application (`app`)
+- ClipGrid Application (`app`)
 - PostgreSQL Database (`db`)
 - Caddy Reverse Proxy (`caddy`, via the `own-https` profile)
 
@@ -21,7 +21,7 @@ For most server deployments, a single properly sized Linux server is the recomme
                Caddy HTTPS
                     │
                     ▼
-             ClipForge App
+             ClipGrid App
                     │
                     ▼
                PostgreSQL
@@ -32,7 +32,7 @@ For most server deployments, a single properly sized Linux server is the recomme
 
 | Service | Purpose |
 | --- | --- |
-| ClipForge (`app`) | FastAPI web UI/API, ingest, scoring/reranking, 9:16 rendering, policy engine, outbox publisher |
+| ClipGrid (`app`) | FastAPI web UI/API, ingest, scoring/reranking, 9:16 rendering, policy engine, outbox publisher |
 | PostgreSQL (`db`) | Users, jobs, metadata, settings, audit/egress records, usage metrics |
 | Caddy (`caddy`) | Automatic HTTPS certificates, reverse proxy, security headers |
 
@@ -40,7 +40,7 @@ For most server deployments, a single properly sized Linux server is the recomme
 
 ## Server Requirements
 
-ClipForge performs significant CPU- and GPU-intensive work across speech transcription, video rendering, caption generation, clip extraction, and AI processing pipelines.
+ClipGrid performs significant CPU- and GPU-intensive work across speech transcription, video rendering, caption generation, clip extraction, and AI processing pipelines.
 
 | Usage | CPU | RAM | Storage |
 | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ clips.example.com -> SERVER_IP
 
 ### AI Provider
 
-Configure at least one AI provider via `.env` or **Settings -> AI** (supports Google Gemini, OpenAI, Anthropic Claude, xAI Grok, Groq, OpenRouter, Ollama, or OpenAI-compatible endpoints). Without an AI key, ClipForge can still produce clips using numeric signal and transcript scoring.
+Configure at least one AI provider via `.env` or **Settings -> AI** (supports Google Gemini, OpenAI, Anthropic Claude, xAI Grok, Groq, OpenRouter, Ollama, or OpenAI-compatible endpoints). Without an AI key, ClipGrid can still produce clips using numeric signal and transcript scoring.
 
 ### Optional Services
 
@@ -120,8 +120,8 @@ Configure at least one AI provider via `.env` or **Settings -> AI** (supports Go
 Clone the repository on the server:
 
 ```bash
-git clone <repository-url> clipforge
-cd clipforge
+git clone <repository-url> clipgrid
+cd clipgrid
 
 ```
 
@@ -138,16 +138,16 @@ nano .env
 At minimum, configure:
 
 ```env
-CLIPFORGE_DOMAIN=clips.example.com
+CLIPGRID_DOMAIN=clips.example.com
 POSTGRES_PASSWORD=change-me
 
 ```
 
-Configure at least one AI provider (such as `OPENAI_API_KEY` or `GEMINI_API_KEY`) and review settings such as `CLIPFORGE_ALLOWED_SITES` and `CLIPFORGE_UPDATE_CHECK`.
+Configure at least one AI provider (such as `OPENAI_API_KEY` or `GEMINI_API_KEY`) and review settings such as `CLIPGRID_ALLOWED_SITES` and `CLIPGRID_UPDATE_CHECK`.
 
 ### Step 4: Enable Built-In HTTPS
 
-If ClipForge is the only service running on the server:
+If ClipGrid is the only service running on the server:
 
 ```env
 COMPOSE_PROFILES=own-https
@@ -176,7 +176,7 @@ docker compose up -d --build
 
 ## First Startup
 
-The first startup may take several minutes while ClipForge initializes the database, creates schemas/migrations, sets up storage, and downloads the English speech model (`~480 MB`, downloaded once).
+The first startup may take several minutes while ClipGrid initializes the database, creates schemas/migrations, sets up storage, and downloads the English speech model (`~480 MB`, downloaded once).
 
 ---
 
@@ -189,7 +189,7 @@ https://your-domain
 
 ```
 
-Create an account normally (`CLIPFORGE_ACCOUNTS=1` is enabled for server deployments). Every new account begins as a standard user.
+Create an account normally (`CLIPGRID_ACCOUNTS=1` is enabled for server deployments). Every new account begins as a standard user.
 
 ### Promote an Account to Admin
 
@@ -214,9 +214,9 @@ After signing in as an administrator, open **Settings -> AI** (or configure via 
 
 ### Source Rights & Posting Policy
 
-ClipForge enforces source permissions (`owned`, `authorized`, `unverified`) and autonomy levels (`L0` manual library-only through `L3` full autopilot) alongside daily caps, minimum spacing, quiet hours, veto windows, and a global kill switch. Automated decisions are recorded in `audit_log`, and published posts use idempotency keys plus `remote_handle` reconciliation to prevent duplicate uploads.
+ClipGrid enforces source permissions (`owned`, `authorized`, `unverified`) and autonomy levels (`L0` manual library-only through `L3` full autopilot) alongside daily caps, minimum spacing, quiet hours, veto windows, and a global kill switch. Automated decisions are recorded in `audit_log`, and published posts use idempotency keys plus `remote_handle` reconciliation to prevent duplicate uploads.
 
-Users connect accounts under **Settings -> Connected Apps** using Bring-Your-Own (BYO) developer credentials with no ClipForge-hosted relay.
+Users connect accounts under **Settings -> Connected Apps** using Bring-Your-Own (BYO) developer credentials with no ClipGrid-hosted relay.
 
 ---
 
@@ -244,7 +244,7 @@ https://your-domain/oauth/instagram/callback
 
 ```
 
-1. Development mode restricts access to tester accounts before Meta review. Because Instagram downloads media from signed URLs generated by ClipForge, public HTTPS is required and local-only deployments will not work.
+1. Development mode restricts access to tester accounts before Meta review. Because Instagram downloads media from signed URLs generated by ClipGrid, public HTTPS is required and local-only deployments will not work.
 
 ### TikTok
 
@@ -256,7 +256,7 @@ https://your-domain/oauth/tiktok/callback
 
 ```
 
-1. Before TikTok approval/audit, posts are restricted to private/self-only visibility and enforced by ClipForge's policy rules.
+1. Before TikTok approval/audit, posts are restricted to private/self-only visibility and enforced by ClipGrid's policy rules.
 
 ### Google Sign-In
 
@@ -275,22 +275,22 @@ https://your-domain/oauth/youtube/callback
 Configure SMTP credentials in `.env`:
 
 ```env
-CLIPFORGE_SMTP_HOST=
-CLIPFORGE_SMTP_PORT=
-CLIPFORGE_SMTP_USER=
-CLIPFORGE_SMTP_PASSWORD=
-CLIPFORGE_MAIL_FROM=
-CLIPFORGE_VERIFY_EMAIL=1
+CLIPGRID_SMTP_HOST=
+CLIPGRID_SMTP_PORT=
+CLIPGRID_SMTP_USER=
+CLIPGRID_SMTP_PASSWORD=
+CLIPGRID_MAIL_FROM=
+CLIPGRID_VERIFY_EMAIL=1
 
 ```
 
-Setting `CLIPFORGE_VERIFY_EMAIL=1` requires users to verify email ownership. Without SMTP configured, password resets, email verification, and recovery emails are unavailable.
+Setting `CLIPGRID_VERIFY_EMAIL=1` requires users to verify email ownership. Without SMTP configured, password resets, email verification, and recovery emails are unavailable.
 
 ---
 
 ## Data Storage & Backups
 
-ClipForge primarily stores data in two Docker volumes:
+ClipGrid primarily stores data in two Docker volumes:
 
 | Volume | Contents |
 | --- | --- |
@@ -300,7 +300,7 @@ ClipForge primarily stores data in two Docker volumes:
 ### Database Backup
 
 ```bash
-docker compose exec db pg_dump -U clipforge clipforge > backup.sql
+docker compose exec db pg_dump -U clipgrid clipgrid > backup.sql
 
 ```
 
@@ -313,20 +313,20 @@ docker compose exec db pg_dump -U clipforge clipforge > backup.sql
 
 ## Capacity Planning & Single-Server Constraint
 
-- `CLIPFORGE_JOB_WORKERS` — Maximum simultaneous video processing jobs (increase gradually while watching CPU usage).
-- `CLIPFORGE_MAX_LIVE` — Maximum concurrent live stream recordings.
+- `CLIPGRID_JOB_WORKERS` — Maximum simultaneous video processing jobs (increase gradually while watching CPU usage).
+- `CLIPGRID_MAX_LIVE` — Maximum concurrent live stream recordings.
 
-**Single-Server Constraint:** ClipForge assumes one application instance, one database, and one shared storage volume. Do not run multiple application containers against the same data volume, as this can cause duplicate jobs, race conditions, and inconsistent state.
+**Single-Server Constraint:** ClipGrid assumes one application instance, one database, and one shared storage volume. Do not run multiple application containers against the same data volume, as this can cause duplicate jobs, race conditions, and inconsistent state.
 
 ---
 
 ## YouTube Download Limitations
 
-Some datacenter IP ranges trigger anti-bot checks (`Sign in to confirm you're not a bot`). Downloads may fail on the server while succeeding from residential networks; ClipForge pauses affected sources and retries later while local uploads and non-YouTube workflows continue.
+Some datacenter IP ranges trigger anti-bot checks (`Sign in to confirm you're not a bot`). Downloads may fail on the server while succeeding from residential networks; ClipGrid pauses affected sources and retries later while local uploads and non-YouTube workflows continue.
 
 ---
 
-## Updating ClipForge
+## Updating ClipGrid
 
 ```bash
 git pull
@@ -343,25 +343,25 @@ docker compose up -d --build
 
 ### Public Registration & Access Control
 
-By default, anyone who reaches the site can create an account when `CLIPFORGE_ACCOUNTS=1` is active. Users consume AI credits, storage, CPU, and rendering capacity, so set sensible limits in `.env` and consider Cloudflare Access, Tailscale, Authelia, VPN gateways, or corporate SSO.
+By default, anyone who reaches the site can create an account when `CLIPGRID_ACCOUNTS=1` is active. Users consume AI credits, storage, CPU, and rendering capacity, so set sensible limits in `.env` and consider Cloudflare Access, Tailscale, Authelia, VPN gateways, or corporate SSO.
 
 ### Existing Nginx or Traefik
 
-If another reverse proxy already manages HTTPS, do not enable `COMPOSE_PROFILES=own-https`. ClipForge binds only to `127.0.0.1:8090`, and you can proxy traffic using `infra/nginx-clipforge.conf` or `infra/docker-compose.traefik.yml`.
+If another reverse proxy already manages HTTPS, do not enable `COMPOSE_PROFILES=own-https`. ClipGrid binds only to `127.0.0.1:8090`, and you can proxy traffic using `infra/nginx-clipgrid.conf` or `infra/docker-compose.traefik.yml`.
 
 ### Cloudflare Configuration
 
 When Cloudflare Proxy is enabled:
 
 ```env
-CLIPFORGE_CLIENT_IP_HEADER=CF-Connecting-IP
-CLIPFORGE_UPLOAD_PART_MB=40
+CLIPGRID_CLIENT_IP_HEADER=CF-Connecting-IP
+CLIPGRID_UPLOAD_PART_MB=40
 
 ```
 
 - Only trusted Cloudflare ranges are accepted for accurate rate limiting, IP logging, and auditing.
-- Set SSL/TLS to **Full (Strict)**, use `CLIPFORGE_CADDYFILE=Caddyfile.origin`, and store origin certificates in `secrets/`.
-- Chunked uploads (`CLIPFORGE_UPLOAD_PART_MB=40`) help handle large files through proxy request limits.
+- Set SSL/TLS to **Full (Strict)**, use `CLIPGRID_CADDYFILE=Caddyfile.origin`, and store origin certificates in `secrets/`.
+- Chunked uploads (`CLIPGRID_UPLOAD_PART_MB=40`) help handle large files through proxy request limits.
 
 ---
 
@@ -374,24 +374,24 @@ A separate NVIDIA machine (with NVIDIA GPU, driver, Docker, and NVIDIA Container
 On the GPU machine:
 
 ```bash
-CLIPFORGE_ASR_TOKEN=<shared-secret> \
+CLIPGRID_ASR_TOKEN=<shared-secret> \
 docker compose -f infra/gpu/docker-compose.yml up -d --build
 
 ```
 
-Typical defaults: port `9000`, CUDA Parakeet speech model (`~1.1 GB`), `CLIPFORGE_ASR_BATCH=16`, `CLIPFORGE_ASR_COPIES=1`.
+Typical defaults: port `9000`, CUDA Parakeet speech model (`~1.1 GB`), `CLIPGRID_ASR_BATCH=16`, `CLIPGRID_ASR_COPIES=1`.
 
 ### Main Server Configuration
 
 Add to `.env` on the main server:
 
 ```env
-CLIPFORGE_ASR_URL=[http://10.0.0.12:9000](http://10.0.0.12:9000)
-CLIPFORGE_ASR_TOKEN=<shared-secret>
+CLIPGRID_ASR_URL=[http://10.0.0.12:9000](http://10.0.0.12:9000)
+CLIPGRID_ASR_TOKEN=<shared-secret>
 
 ```
 
-**Security Warning:** Never expose port `9000` to the public internet. Restrict access to private networks, VPNs, or internal infrastructure. If the GPU worker becomes unavailable, ClipForge falls back to CPU transcription automatically.
+**Security Warning:** Never expose port `9000` to the public internet. Restrict access to private networks, VPNs, or internal infrastructure. If the GPU worker becomes unavailable, ClipGrid falls back to CPU transcription automatically.
 
 ---
 
@@ -418,5 +418,5 @@ CLIPFORGE_ASR_TOKEN=<shared-secret>
 ```text
 1 Linux Server
 1 PostgreSQL Instance
-1 ClipForge Instance
+1 ClipGrid Instance
 1 HTTPS Reverse Proxy

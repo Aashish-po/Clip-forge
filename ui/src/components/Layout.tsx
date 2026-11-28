@@ -15,7 +15,10 @@ export default function Layout() {
   // Close dropdown on outside click
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node)
+      ) {
         setDropdownOpen(false);
       }
     };
@@ -33,7 +36,7 @@ export default function Layout() {
             CF
           </div>
           <div>
-            <h1 className="font-bold text-sm tracking-wide">ClipForge</h1>
+            <h1 className="font-bold text-sm tracking-wide">ClipGrid</h1>
           </div>
         </div>
 
@@ -88,7 +91,12 @@ export default function Layout() {
                 stroke="currentColor"
                 viewBox="0 0 24 24"
               >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M19 9l-7 7-7-7"
+                />
               </svg>
             </button>
 
@@ -96,11 +104,17 @@ export default function Layout() {
             {dropdownOpen && (
               <div className="absolute right-0 top-full mt-2 w-56 bg-[#121916] border border-[#26312D] rounded-lg shadow-lg z-50">
                 <div className="p-3 border-b border-[#26312D]">
-                  <p className="text-xs text-[#8A9A94] uppercase tracking-wide">Workspace</p>
-                  <p className="text-sm text-[#EAF0ED] font-medium mt-1">Local</p>
+                  <p className="text-xs text-[#8A9A94] uppercase tracking-wide">
+                    Workspace
+                  </p>
+                  <p className="text-sm text-[#EAF0ED] font-medium mt-1">
+                    Local
+                  </p>
                 </div>
                 <div className="p-3 border-b border-[#26312D]">
-                  <p className="text-xs text-[#8A9A94] uppercase tracking-wide">System Status</p>
+                  <p className="text-xs text-[#8A9A94] uppercase tracking-wide">
+                    System Status
+                  </p>
                   <p className="text-sm text-[#00c0ff] font-medium mt-1 flex items-center gap-2">
                     <span className="inline-block w-2 h-2 rounded-full bg-[#00c0ff]"></span>
                     Online

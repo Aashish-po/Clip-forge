@@ -7,7 +7,7 @@ import os
 import sys
 import tempfile
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-games-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-games-")
 sys.path.insert(0, ".")
 from app import brain, games, live
 

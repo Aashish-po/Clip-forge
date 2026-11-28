@@ -1,8 +1,8 @@
-# ClipForge Contributor & AI Assistant Guide
+# ClipGrid Contributor & AI Assistant Guide
 
-This guide is the primary reference for contributors, maintainers, and AI coding assistants working on ClipForge. It covers repository layout, local and frontend workflows, testing, engineering rules, and creator-first conventions.
+This guide is the primary reference for contributors, maintainers, and AI coding assistants working on ClipGrid. It covers repository layout, local and frontend workflows, testing, engineering rules, and creator-first conventions.
 
-ClipForge transforms long-form videos and live streams into short-form clips using local-first and AI-assisted workflows. Every change should prioritize stability, data safety, and user trust.
+ClipGrid transforms long-form videos and live streams into short-form clips using local-first and AI-assisted workflows. Every change should prioritize stability, data safety, and user trust.
 
 ---
 
@@ -25,15 +25,15 @@ Never sacrifice stability for convenience.
 
 ### Always Ask First
 
-Before installing ClipForge for someone else, ask where they want it installed.
+Before installing ClipGrid for someone else, ask where they want it installed.
 
 Recommended locations:
 
-- **Windows:** `C:\clipforge`
-- **Linux:** `~/clipforge`
-- **macOS:** `~/clipforge`
+- **Windows:** `C:\clipgrid`
+- **Linux:** `~/clipgrid`
+- **macOS:** `~/clipgrid`
 
-Do not install inside temporary AI workspaces, session folders, sandboxes, downloads folders, or deeply nested directories. Always tell the user where ClipForge was installed.
+Do not install inside temporary AI workspaces, session folders, sandboxes, downloads folders, or deeply nested directories. Always tell the user where ClipGrid was installed.
 
 ### Why Path Length Matters
 
@@ -81,14 +81,14 @@ Run against a separate data directory and port during experiments so primary dat
 
 ```bash
 # Linux / macOS
-CLIPFORGE_DATA=/tmp/clipforge-dev CLIPFORGE_PORT=8766 python -m app.server
+CLIPGRID_DATA=/tmp/clipgrid-dev CLIPGRID_PORT=8766 python -m app.server
 
 ```
 
 ```cmd
 :: Windows
-set CLIPFORGE_DATA=C:\temp\clipforge-dev
-set CLIPFORGE_PORT=8766
+set CLIPGRID_DATA=C:\temp\clipgrid-dev
+set CLIPGRID_PORT=8766
 python -m app.server
 
 ```
@@ -167,7 +167,7 @@ The frontend communicates with the Python backend through the Vite development p
 
 ## Critical Engineering Rules
 
-- **Authentication:** Disabled by default (`config.ACCOUNTS = False`, actions belong to `auth.local_user()`); enable multi-user mode with `CLIPFORGE_ACCOUNTS=1`. All features must work in both modes.
+- **Authentication:** Disabled by default (`config.ACCOUNTS = False`, actions belong to `auth.local_user()`); enable multi-user mode with `CLIPGRID_ACCOUNTS=1`. All features must work in both modes.
 - **User Identity:** Never trust user IDs from requests; always use `ctx.uid()` in request handlers and `ctx.as_user(...)` in background tasks.
 - **UI Synchronization:** Call `ctx.bump()` whenever an action changes visible state so frontend sync counters stay accurate.
 - **Untrusted Video Text:** Pass video-derived text through `brain._safe(...)` before inserting into prompts and `brain._text(...)` before displaying output. Never bypass these helpers.
@@ -194,7 +194,7 @@ The frontend communicates with the Python backend through the Vite development p
 
 ### UI Styling
 
-Preserve ClipForge's design language (existing color palette, spacing system, typography, and design tokens). Avoid heavy shadows, glassmorphism, large animations, or visual clutter, and keep hover effects limited to color changes.
+Preserve ClipGrid's design language (existing color palette, spacing system, typography, and design tokens). Avoid heavy shadows, glassmorphism, large animations, or visual clutter, and keep hover effects limited to color changes.
 
 ### Creator-First Copy
 
@@ -212,7 +212,7 @@ Before merging:
 - [ ] Tests pass (`python tests/run.py` and `pytest tests/unit`)
 - [ ] Frontend builds and lints cleanly (`cd ui && npm run lint && npm run build`)
 - [ ] Existing clips still render and user data remains accessible
-- [ ] Single-user and `CLIPFORGE_ACCOUNTS=1` authentication modes both work
+- [ ] Single-user and `CLIPGRID_ACCOUNTS=1` authentication modes both work
 - [ ] UI state changes call `ctx.bump()` and identity uses `ctx.uid()` / `ctx.as_user(...)`
 - [ ] Untrusted text passes through sanitization helpers
 - [ ] No secrets were added and documentation is updated

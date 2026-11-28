@@ -201,7 +201,7 @@ export default function LibraryPage() {
       try {
         await navigator.share({
           title: item.title || "Clip",
-          text: "Check out this clip from ClipForge",
+          text: "Check out this clip from ClipGrid",
           url: shareUrl,
         });
         return;

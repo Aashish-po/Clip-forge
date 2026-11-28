@@ -1,4 +1,4 @@
-"""Abuse and limit tests against a throwaway Clipforge server. Usage: test_abuse.py <base url> <project root>"""
+"""Abuse and limit tests against a throwaway ClipGrid server. Usage: test_abuse.py <base url> <project root>"""
 
 import sys
 import uuid
@@ -238,7 +238,7 @@ import subprocess  # noqa: E402
 
 probe = """
 import os
-os.environ["CLIPFORGE_CLIENT_IP_HEADER"] = "CF-Connecting-IP"; os.environ["CLIPFORGE_TRUST_PROXY"] = "1"
+os.environ["CLIPGRID_CLIENT_IP_HEADER"] = "CF-Connecting-IP"; os.environ["CLIPGRID_TRUST_PROXY"] = "1"
 from app import server
 from starlette.datastructures import Headers
 class R:
@@ -259,7 +259,7 @@ check(
 # ---- X-Forwarded-For: only believed from a proxy on a private address, across repeated headers and Uvicorn proxy_headers
 probe_xff = """
 import os
-os.environ["CLIPFORGE_CLIENT_IP_HEADER"] = "CF-Connecting-IP"
+os.environ["CLIPGRID_CLIENT_IP_HEADER"] = "CF-Connecting-IP"
 from app import server
 from starlette.datastructures import Headers
 class R:
@@ -273,7 +273,7 @@ cases = [
 ]
 out = []
 for trust, peer, h in cases:
-    os.environ["CLIPFORGE_TRUST_PROXY"] = trust
+    os.environ["CLIPGRID_TRUST_PROXY"] = trust
     out.append(server._ip(R(peer, h)))
 print(" ".join(out))
 """
@@ -289,7 +289,7 @@ check(
 probe_uvi = """
 import asyncio, os
 from unittest import mock
-os.environ["CLIPFORGE_CLIENT_IP_HEADER"] = "CF-Connecting-IP"; os.environ["CLIPFORGE_TRUST_PROXY"] = "1"
+os.environ["CLIPGRID_CLIENT_IP_HEADER"] = "CF-Connecting-IP"; os.environ["CLIPGRID_TRUST_PROXY"] = "1"
 from fastapi import Request
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from app import server
@@ -307,7 +307,7 @@ async def go():
     ]:
         await mw({"type": "http", "client": (peer, 1234), "headers": hdrs, "scheme": "http"}, None, None)
 asyncio.run(go())
-os.environ["CLIPFORGE_TRUST_PROXY"] = "0"
+os.environ["CLIPGRID_TRUST_PROXY"] = "0"
 with mock.patch.object(server.uvicorn, "run", side_effect=lambda *a, **k: captured.update(k)):
     server.main()
 seen.append(str(captured.get("proxy_headers")))

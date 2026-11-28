@@ -1,10 +1,10 @@
 """Talking to the AI service. You bring your own key, and choose the service and model in the dashboard
 (Settings, AI) or in .env. What is saved from the dashboard is kept in ai.json in the data folder and wins.
 
-    CLIPFORGE_AI_PROVIDER   gemini | openai | xai | groq | openrouter | anthropic | ollama | custom
-    CLIPFORGE_AI_MODELS     one or more model ids, comma separated, tried in this order
-    CLIPFORGE_AI_KEY        your key (or CLIPFORGE_AI_KEY_FILE, a file holding it)
-    CLIPFORGE_AI_BASE_URL   only for "custom" (any service that speaks the OpenAI chat format), or to override
+    CLIPGRID_AI_PROVIDER   gemini | openai | xai | groq | openrouter | anthropic | ollama | custom
+    CLIPGRID_AI_MODELS     one or more model ids, comma separated, tried in this order
+    CLIPGRID_AI_KEY        your key (or CLIPGRID_AI_KEY_FILE, a file holding it)
+    CLIPGRID_AI_BASE_URL   only for "custom" (any service that speaks the OpenAI chat format), or to override
 
 Every service is asked for the same thing: JSON that follows a small schema. Gemini takes the schema directly.
 The others are told the schema in the prompt and asked for a JSON object, which works with any chat model.
@@ -413,7 +413,7 @@ def explain(e: BaseException) -> str:
         or "nameresolutionerror" in low
         or "name resolution" in low
     ):
-        return f"Clipforge couldn't reach {label()}. Check the internet connection" + (
+        return f"ClipGrid couldn't reach {label()}. Check the internet connection" + (
             " and that Ollama is running." if provider() == "ollama" else "."
         )
     return ""

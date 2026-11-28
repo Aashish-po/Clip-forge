@@ -10,14 +10,14 @@ RUN npm ci
 COPY ui/ ./
 RUN npm run lint && npm run build
 
-# Stage 2: Python runtime with FFmpeg and ClipForge backend (app/)
+# Stage 2: Python runtime with FFmpeg and ClipGrid backend (app/)
 FROM python:3.11-slim-bookworm AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    CLIPFORGE_HOST=0.0.0.0 \
-    CLIPFORGE_PORT=8090 \
-    CLIPFORGE_DATA=/data
+    CLIPGRID_HOST=0.0.0.0 \
+    CLIPGRID_PORT=8090 \
+    CLIPGRID_DATA=/data
 
 WORKDIR /app
 
@@ -36,13 +36,13 @@ COPY app/ ./app/
 COPY --from=ui-builder /build/ui/dist ./ui/dist
 
 RUN mkdir -p /data /app/secrets \
-    && useradd --system --uid 10001 --create-home clipforge \
-    && chown -R clipforge:clipforge /app /data
+    && useradd --system --uid 10001 --create-home clipgrid \
+    && chown -R clipgrid:clipgrid /app /data
 
-USER clipforge
+USER clipgrid
 EXPOSE 8090
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD curl -fsS "http://127.0.0.1:${CLIPFORGE_PORT:-8090}/health" || exit 1
+    CMD curl -fsS "http://127.0.0.1:${CLIPGRID_PORT:-8090}/health" || exit 1
 
 CMD ["python", "-m", "app.server"]

@@ -8,7 +8,7 @@ import sys
 import tempfile
 from unittest.mock import patch
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-answer-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-answer-")
 sys.path.insert(0, ".")
 from app import brain
 from app.ai import _parse

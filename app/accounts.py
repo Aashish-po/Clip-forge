@@ -92,14 +92,14 @@ APPS = {
     "instagram": (
         "Instagram app ID",
         "Instagram app secret",
-        "CLIPFORGE_IG_APP_ID",
-        "CLIPFORGE_IG_APP_SECRET",
+        "CLIPGRID_IG_APP_ID",
+        "CLIPGRID_IG_APP_SECRET",
     ),
     "tiktok": (
         "Client key",
         "Client secret",
-        "CLIPFORGE_TIKTOK_CLIENT_KEY",
-        "CLIPFORGE_TIKTOK_CLIENT_SECRET",
+        "CLIPGRID_TIKTOK_CLIENT_KEY",
+        "CLIPGRID_TIKTOK_CLIENT_SECRET",
     ),
 }
 APP_FOR = {"youtube": "google", "instagram": "instagram", "tiktok": "tiktok"}
@@ -428,7 +428,7 @@ def _youtube_finish(code: str) -> dict[str, Any]:
     ).json()
     if "refresh_token" not in tok:
         raise ValueError(
-            "Google did not return a long-lived sign-in. Remove Clipforge's access in your Google account and connect again."
+            "Google did not return a long-lived sign-in. Remove ClipGrid's access in your Google account and connect again."
         )
     ch: dict[str, Any] = _check(
         httpx.get(
@@ -576,7 +576,7 @@ def _instagram_finish(code: str) -> dict[str, Any]:
         short.get("permissions", "instagram_business_content_publish")
     ):
         raise ValueError(
-            "Clipforge needs permission to publish. Connect again and leave every box ticked."
+            "ClipGrid needs permission to publish. Connect again and leave every box ticked."
         )
     long: dict[str, Any] = _check(
         httpx.get(
@@ -813,7 +813,7 @@ def _tiktok_finish(code: str) -> dict[str, Any]:
     )
     if "video.publish" not in str(tok.get("scope", "")):
         raise ValueError(
-            "Clipforge needs permission to post videos. Connect again and allow posting."
+            "ClipGrid needs permission to post videos. Connect again and allow posting."
         )
     acc: dict[str, Any] = {
         "id": f"tt_{tok['open_id']}",
@@ -878,7 +878,7 @@ def _tiktok_creator(acc: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-# Clipforge's visibility setting -> what TikTok calls it, best first
+# ClipGrid's visibility setting -> what TikTok calls it, best first
 TT_PRIVACY = {
     "public": ["PUBLIC_TO_EVERYONE", "FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS"],
     "unlisted": ["MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR"],

@@ -1,6 +1,6 @@
-"""Turn NVIDIA's Arabic speech model into the files Clipforge's speech library reads, and try it on real videos.
+"""Turn NVIDIA's Arabic speech model into the files ClipGrid's speech library reads, and try it on real videos.
 
-This is run once by whoever publishes the Arabic model, not by people using Clipforge. Clipforge itself only downloads
+This is run once by whoever publishes the Arabic model, not by people using ClipGrid. ClipGrid itself only downloads
 the finished archive this makes.
 
 1. Make the model files (needs a separate Python with NVIDIA's NeMo toolkit; Linux or Google Colab is easiest):
@@ -8,13 +8,13 @@ the finished archive this makes.
        python tools/export_arabic_model.py export
      This writes sherpa-onnx-nemo-fastconformer-ar-int8/ and sherpa-onnx-nemo-fastconformer-ar-int8.tar.bz2.
 
-2. Try it on a few Arabic videos or audio files (in Clipforge's own Python, with ffmpeg):
+2. Try it on a few Arabic videos or audio files (in ClipGrid's own Python, with ffmpeg):
        python tools/export_arabic_model.py try sherpa-onnx-nemo-fastconformer-ar-int8 news.mp4 vlog.mp4 ...
      It prints what it heard, with the time of each word, so you can judge it by eye.
 
 The way the model is exported follows the sherpa-onnx project's own recipe for this family of NVIDIA models
 (scripts/nemo/fast-conformer-hybrid-transducer-ctc in github.com/k2-fsa/sherpa-onnx, Apache 2.0). Only the
-"transducer" half of the model is kept: it is the same kind Clipforge already uses for English.
+"transducer" half of the model is kept: it is the same kind ClipGrid already uses for English.
 
 The model is NVIDIA's stt_ar_fastconformer_hybrid_large_pc_v1.0 (Arabic with punctuation, no vowel marks),
 licensed CC-BY-4.0: it may be shared and used commercially as long as NVIDIA is credited, which the README inside
@@ -46,7 +46,7 @@ tags:
 - nemo
 ---
 
-# Arabic speech model for Clipforge
+# Arabic speech model for ClipGrid
 
 Converted for sherpa-onnx from NVIDIA's **{SOURCE}**
 (https://huggingface.co/{SOURCE}), released by NVIDIA under the
@@ -92,7 +92,7 @@ def export(out: Path) -> None:
     print(f"Word list: {len(vocab)} pieces, {starts} of them start a word with '▁'.")
     if not starts:
         print(
-            "WARNING: no piece starts with '▁'. Clipforge finds word boundaries that way, so check before publishing."
+            "WARNING: no piece starts with '▁'. ClipGrid finds word boundaries that way, so check before publishing."
         )
 
     model.change_decoding_strategy(decoder_type="rnnt")
@@ -132,7 +132,7 @@ def export(out: Path) -> None:
     with tarfile.open(archive, "w:bz2") as t:
         t.add(
             out, arcname=NAME
-        )  # Clipforge expects one folder named after the model inside the archive
+        )  # ClipGrid expects one folder named after the model inside the archive
     size = sum(p.stat().st_size for p in out.iterdir()) / 1e6
     print(
         f"Done: {out} ({size:.0f} MB), packed as {archive} ({archive.stat().st_size / 1e6:.0f} MB)."
@@ -162,7 +162,7 @@ def try_files(folder: Path, files: list[str]) -> None:
 def _try_one(rec: Any, transcribe: Any, media: Any, f: Path, wav: Path) -> None:
     media.extract_audio(
         f, wav
-    )  # any video or audio file -> 16 kHz mono, as Clipforge does
+    )  # any video or audio file -> 16 kHz mono, as ClipGrid does
     audio = media.load_audio(wav)
     took = time.time()
     words: list[dict[str, Any]] = []
@@ -172,7 +172,7 @@ def _try_one(rec: Any, transcribe: Any, media: Any, f: Path, wav: Path) -> None:
             continue
         st = (
             rec.create_stream()
-        )  # decoded here directly, so Clipforge's own English model is never touched
+        )  # decoded here directly, so ClipGrid's own English model is never touched
         st.accept_waveform(16000, seg)
         rec.decode_stream(st)
         words += transcribe._words(

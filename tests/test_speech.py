@@ -14,17 +14,17 @@ import tempfile
 import time
 from pathlib import Path
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-speech-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-speech-")
 os.environ.pop(
-    "CLIPFORGE_MODELS", None
+    "CLIPGRID_MODELS", None
 )  # models are made and removed: only ever inside this test's folder
 os.environ.update(
     DATABASE_URL="",
-    CLIPFORGE_ACCOUNTS="0",
-    CLIPFORGE_FETCH_MODEL="0",
-    CLIPFORGE_AI_KEY="",
-    CLIPFORGE_AI_KEY_FILE="",
-    CLIPFORGE_PUBLIC_URL="http://127.0.0.1:8090",
+    CLIPGRID_ACCOUNTS="0",
+    CLIPGRID_FETCH_MODEL="0",
+    CLIPGRID_AI_KEY="",
+    CLIPGRID_AI_KEY_FILE="",
+    CLIPGRID_PUBLIC_URL="http://127.0.0.1:8090",
 )
 sys.path.insert(0, ".")
 from fastapi.testclient import TestClient  # noqa: E402
@@ -54,7 +54,7 @@ def check(name, got, want=True):
     ok or fails.append(name)
 
 
-assert str(config.MODELS_DIR).startswith(os.environ["CLIPFORGE_DATA"]), (
+assert str(config.MODELS_DIR).startswith(os.environ["CLIPGRID_DATA"]), (
     "the test must only touch its own folder"
 )
 downloads = []
@@ -122,13 +122,13 @@ mirror = subprocess.run(
     ],
     env={
         **os.environ,
-        "CLIPFORGE_ASR_MODEL_AR_URL": "https://mirror.example/ar.tar.bz2",
+        "CLIPGRID_ASR_MODEL_AR_URL": "https://mirror.example/ar.tar.bz2",
     },
     capture_output=True,
     text=True,
 ).stdout.split()
 check(
-    "a mirror set with CLIPFORGE_ASR_MODEL_AR_URL is used, and still checked against the same fingerprint",
+    "a mirror set with CLIPGRID_ASR_MODEL_AR_URL is used, and still checked against the same fingerprint",
     mirror,
     ["https://mirror.example/ar.tar.bz2", fetch_model.MODELS["ar"][5]],
 )
@@ -403,5 +403,5 @@ check(
 httpx.post = real_post
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
-shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 sys.exit(1 if fails else 0)

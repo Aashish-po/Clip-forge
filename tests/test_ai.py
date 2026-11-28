@@ -6,13 +6,13 @@ import os
 import sys
 import tempfile
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-ai-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-ai-")
 os.environ["DATABASE_URL"] = ""
 os.environ.update(
-    CLIPFORGE_AI_PROVIDER="gemini",
-    CLIPFORGE_AI_MODELS="model-a, model-b",
-    CLIPFORGE_AI_KEY="test-key-123456",
-    CLIPFORGE_AI_BASE_URL="",
+    CLIPGRID_AI_PROVIDER="gemini",
+    CLIPGRID_AI_MODELS="model-a, model-b",
+    CLIPGRID_AI_KEY="test-key-123456",
+    CLIPGRID_AI_BASE_URL="",
 )
 sys.path.insert(0, ".")
 from app import ai, auth, brain, config, ctx, db, usage  # noqa: E402
@@ -177,7 +177,7 @@ check("custom without an address is not ready", not ai.ready())
 use("nonsense")
 check("an unknown provider is not ready", not ai.ready())
 use("ollama")
-os.environ["CLIPFORGE_AI_KEY"] = ""
+os.environ["CLIPGRID_AI_KEY"] = ""
 config._kept.clear()
 check("ollama needs no key", ai.ready() and ai.label().startswith("Ollama"))
 out, _s, _w = ai.call("model-a", "hello", brain.SCHEMA)
@@ -186,7 +186,7 @@ check(
 )
 use("gemini")
 check("gemini without a key is not ready", not ai.ready())
-os.environ["CLIPFORGE_AI_KEY"] = "test-key-123456"
+os.environ["CLIPGRID_AI_KEY"] = "test-key-123456"
 config._kept.clear()
 
 # ---- the whole path: a call is made for a user and shows up in their usage, and only theirs
@@ -367,5 +367,5 @@ print("ALL PASSED" if not fails else f"{len(fails)} failed")
 import shutil  # noqa: E402
 
 db.engine.dispose()
-shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 sys.exit(1 if fails else 0)

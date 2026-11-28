@@ -101,7 +101,7 @@ check(
     "finishing twice does not make a second video",
     a.post(f"/api/upload/{s['id']}/finish", json={}).status_code == 404,
 )
-data_dir = os.environ.get("CLIPFORGE_DATA")
+data_dir = os.environ.get("CLIPGRID_DATA")
 if data_dir and job.get("id"):
     src = list(Path(data_dir).glob(f"users/*/jobs/{job['id']}/source.mp4"))
     check(

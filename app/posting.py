@@ -943,7 +943,7 @@ def overview() -> dict[str, Any]:
 
 def digest_text() -> str:
     o = overview()
-    lines = ["Clipforge daily summary"]
+    lines = ["ClipGrid daily summary"]
     for r in o["creators"]:
         lines.append(
             f"- {r['name']}: {r['state']}, {r['clips_today']} clips today, {r['posted_today']} posted today, "

@@ -3,12 +3,12 @@ services:
     image: nvidia/cuda:12.4.1-runtime-ubuntu22.04
     restart: unless-stopped
     environment:
-      CLIPFORGE_ASR_HOST: 0.0.0.0
-      CLIPFORGE_ASR_PORT: "9000"
-      CLIPFORGE_ASR_TOKEN: ${CLIPFORGE_ASR_TOKEN:?Set CLIPFORGE_ASR_TOKEN for the GPU ASR worker}
-      CLIPFORGE_ASR_BATCH: ${CLIPFORGE_ASR_BATCH:-16}
-      CLIPFORGE_ASR_COPIES: ${CLIPFORGE_ASR_COPIES:-1}
-      CLIPFORGE_ASR_MODEL: ${CLIPFORGE_ASR_MODEL:-parakeet}
+      CLIPGRID_ASR_HOST: 0.0.0.0
+      CLIPGRID_ASR_PORT: "9000"
+      CLIPGRID_ASR_TOKEN: ${CLIPGRID_ASR_TOKEN:?Set CLIPGRID_ASR_TOKEN for the GPU ASR worker}
+      CLIPGRID_ASR_BATCH: ${CLIPGRID_ASR_BATCH:-16}
+      CLIPGRID_ASR_COPIES: ${CLIPGRID_ASR_COPIES:-1}
+      CLIPGRID_ASR_MODEL: ${CLIPGRID_ASR_MODEL:-parakeet}
     volumes:
       - asr_models:/models
       - ${PWD}/../..:/workspace:ro
@@ -16,7 +16,7 @@ services:
     command: ["python3", "-m", "app.asr_worker"]
     ports:
       # Bind to a private/VPN/LAN IP rather than 0.0.0.0 when exposing across hosts
-      - "${CLIPFORGE_ASR_BIND_IP:-127.0.0.1}:9000:9000"
+      - "${CLIPGRID_ASR_BIND_IP:-127.0.0.1}:9000:9000"
     deploy:
       resources:
         reservations:

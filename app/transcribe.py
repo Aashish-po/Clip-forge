@@ -2,7 +2,7 @@
 spoken language (see MODELS in fetch_model.py). Each language has its own copies of its model; one that has not
 been used for a while is put away to free the memory (English stays).
 
-It runs in one of two places. On this machine's processors (the default), or, when CLIPFORGE_ASR_URL is set, on a
+It runs in one of two places. On this machine's processors (the default), or, when CLIPGRID_ASR_URL is set, on a
 separate machine with a graphics card (app/asr_worker.py), which does the same work many times faster. If that
 machine cannot be reached, the pieces are done here instead, so transcription never stops because of it."""
 
@@ -29,17 +29,17 @@ _lock = threading.Lock()
 # machine (under 8 cores) this is still a single copy, as before.
 _CPUS = os.cpu_count() or 4
 PROVIDER = (
-    os.environ.get("CLIPFORGE_ASR_PROVIDER", "cpu").strip().lower() or "cpu"
+    os.environ.get("CLIPGRID_ASR_PROVIDER", "cpu").strip().lower() or "cpu"
 )  # "cuda" on a graphics card
 THREADS = int(
-    os.environ.get("CLIPFORGE_ASR_THREADS") or (4 if _CPUS >= 8 else max(2, _CPUS - 2))
+    os.environ.get("CLIPGRID_ASR_THREADS") or (4 if _CPUS >= 8 else max(2, _CPUS - 2))
 )
 COPIES = int(
-    os.environ.get("CLIPFORGE_ASR_COPIES")
+    os.environ.get("CLIPGRID_ASR_COPIES")
     or (1 if PROVIDER != "cpu" else max(1, _CPUS // THREADS) if _CPUS >= 8 else 1)
 )
 IDLE = (
-    int(os.environ.get("CLIPFORGE_ASR_IDLE_MINUTES", "15")) * 60
+    int(os.environ.get("CLIPGRID_ASR_IDLE_MINUTES", "15")) * 60
 )  # a language unused this long is put away
 
 
@@ -88,18 +88,18 @@ def unload(lang: str) -> bool:
 
 
 # The machine with the graphics card, if there is one.
-REMOTE = os.environ.get("CLIPFORGE_ASR_URL", "").strip().rstrip("/")
-REMOTE_TOKEN = os.environ.get("CLIPFORGE_ASR_TOKEN", "").strip()
+REMOTE = os.environ.get("CLIPGRID_ASR_URL", "").strip().rstrip("/")
+REMOTE_TOKEN = os.environ.get("CLIPGRID_ASR_TOKEN", "").strip()
 REMOTE_BATCH = int(
-    os.environ.get("CLIPFORGE_ASR_REMOTE_BATCH", "8")
+    os.environ.get("CLIPGRID_ASR_REMOTE_BATCH", "8")
 )  # pieces sent together: the card does them at once
 REMOTE_PARALLEL = int(
-    os.environ.get("CLIPFORGE_ASR_REMOTE_PARALLEL", "4")
+    os.environ.get("CLIPGRID_ASR_REMOTE_PARALLEL", "4")
 )  # pieces of one video worked on at once
 # The card has a ceiling: beyond a few requests at once it gets no faster. So only this many are sent to it at a
 # time (all videos together), and the rest is done on this machine's own processors at the same moment: both are used.
 REMOTE_SLOTS = threading.BoundedSemaphore(
-    max(1, int(os.environ.get("CLIPFORGE_ASR_REMOTE_INFLIGHT", "6")))
+    max(1, int(os.environ.get("CLIPGRID_ASR_REMOTE_INFLIGHT", "6")))
 )
 _remote_down_until = 0.0
 _remote_lacks: dict[
@@ -138,10 +138,10 @@ def _sherpa() -> Any:
 
 
 def _load_sherpa() -> Any:
-    """On Windows a file whose full path is over 260 characters cannot be loaded, which happens when Clipforge sits in a
+    """On Windows a file whose full path is over 260 characters cannot be loaded, which happens when ClipGrid sits in a
     deep folder ("DLL load failed ... The filename or extension is too long"). Then the library is loaded through
     the folder's short name (C:\\Users\\...\\SITE-P~1), which points at the same files, or else from a copy of it
-    in a short folder (AppData\\Local\\Clipforge\\lib), made once."""
+    in a short folder (AppData\\Local\\ClipGrid\\lib), made once."""
     import sys
 
     try:
@@ -189,7 +189,7 @@ def _load_sherpa() -> Any:
         if mod:
             return mod
     # A copy of the library in a short folder. Same version check each start, so an update replaces it.
-    base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Clipforge" / "lib"
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "ClipGrid" / "lib"
     stamp = base / "sherpa_onnx.from"
     want = f"{pkg}|{(pkg / '__init__.py').stat().st_mtime_ns}"
     try:
@@ -207,8 +207,8 @@ def _load_sherpa() -> Any:
     except OSError:
         pass
     raise RuntimeError(
-        "Clipforge is in a folder too deep for Windows to load the speech model from. Move the Clipforge "
-        "folder somewhere short, like C:\\clipforge, and start it again."
+        "ClipGrid is in a folder too deep for Windows to load the speech model from. Move the ClipGrid "
+        "folder somewhere short, like C:\\clipgrid, and start it again."
     ) from first
 
 
@@ -291,7 +291,7 @@ def _chunks(
 
 
 BATCH = int(
-    os.environ.get("CLIPFORGE_ASR_BATCH", "1")
+    os.environ.get("CLIPGRID_ASR_BATCH", "1")
 )  # pieces decoded together. Measured: no faster on CPU, since
 # each piece already uses every core, so one at a time (which also keeps the words exactly as before).
 

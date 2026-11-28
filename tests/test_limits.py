@@ -1,4 +1,4 @@
-"""No limits by default on your own Clipforge: many recordings at once (each kept with its own creator), five videos
+"""No limits by default on your own ClipGrid: many recordings at once (each kept with its own creator), five videos
 at once, any number of creators. Runs against the code directly, with its own empty data folder."""
 
 import os
@@ -11,18 +11,18 @@ ROOT = str(Path(__file__).resolve().parent.parent)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-lim-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-lim-")
 for k in (
-    "CLIPFORGE_MAX_LIVE_PER_USER",
-    "CLIPFORGE_MAX_JOBS_PER_USER",
-    "CLIPFORGE_MAX_UPLOAD_MB",
-    "CLIPFORGE_MAX_VIDEO_HOURS",
-    "CLIPFORGE_MAX_LIVE_HOURS",
-    "CLIPFORGE_MAX_USER_GB",
-    "CLIPFORGE_MAX_CREATORS",
+    "CLIPGRID_MAX_LIVE_PER_USER",
+    "CLIPGRID_MAX_JOBS_PER_USER",
+    "CLIPGRID_MAX_UPLOAD_MB",
+    "CLIPGRID_MAX_VIDEO_HOURS",
+    "CLIPGRID_MAX_LIVE_HOURS",
+    "CLIPGRID_MAX_USER_GB",
+    "CLIPGRID_MAX_CREATORS",
 ):
     os.environ.pop(k, None)
-os.environ.update(DATABASE_URL="", CLIPFORGE_MAX_LIVE="20")
+os.environ.update(DATABASE_URL="", CLIPGRID_MAX_LIVE="20")
 
 from app import auth, config, creators, ctx, db, live, load  # noqa: E402
 
@@ -99,5 +99,5 @@ with ctx.as_user(u.id):
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
 
 db.engine.dispose()
-shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 sys.exit(1 if fails else 0)

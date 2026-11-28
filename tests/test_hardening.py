@@ -6,10 +6,10 @@ import sys
 import tempfile
 import time
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-hard-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-hard-")
 os.environ["DATABASE_URL"] = ""
-os.environ["CLIPFORGE_TRUST_PROXY"] = "1"
-os.environ["CLIPFORGE_CLIENT_IP_HEADER"] = "CF-Connecting-IP"
+os.environ["CLIPGRID_TRUST_PROXY"] = "1"
+os.environ["CLIPGRID_CLIENT_IP_HEADER"] = "CF-Connecting-IP"
 os.environ["GOOGLE_CLIENT_ID"] = "id"
 os.environ["GOOGLE_CLIENT_SECRET"] = "secret"
 sys.path.insert(0, ".")
@@ -82,7 +82,7 @@ for good in ("jane.doe+news@example.com", "a_b-c@sub.example.co.uk"):
 sent = []
 mailer.config.SMTP_HOST, mailer.config.MAIL_FROM = (
     "smtp.invalid",
-    "Clipforge <hello@example.com>",
+    "ClipGrid <hello@example.com>",
 )
 mailer.threading.Thread = lambda target, **k: type(
     "T", (), {"start": lambda s: sent.append(1)}

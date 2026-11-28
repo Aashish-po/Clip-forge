@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ClipForge one-time local setup script (Windows Git Bash / Linux / macOS)
+# ClipGrid one-time local setup script (Windows Git Bash / Linux / macOS)
 # Usage: bash scripts/script.sh [--model-url <url>] [--model-sha256 <hex>] [--skip-model]
 
-MODEL_URL="${CLIPFORGE_MODEL_URL:-}"
-MODEL_SHA256="${CLIPFORGE_MODEL_SHA256:-}"
+MODEL_URL="${CLIPGRID_MODEL_URL:-}"
+MODEL_SHA256="${CLIPGRID_MODEL_SHA256:-}"
 SKIP_MODEL=0
 
 while [[ $# -gt 0 ]]; do
@@ -37,9 +37,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
-DATA_DIR="${CLIPFORGE_DATA_DIR:-$REPO_ROOT/data}"
-MODELS_DIR="${CLIPFORGE_MODELS_DIR:-$DATA_DIR/models}"
-MIN_FREE_GB="${CLIPFORGE_MIN_FREE_GB:-10}"
+DATA_DIR="${CLIPGRID_DATA_DIR:-$REPO_ROOT/data}"
+MODELS_DIR="${CLIPGRID_MODELS_DIR:-$DATA_DIR/models}"
+MIN_FREE_GB="${CLIPGRID_MIN_FREE_GB:-10}"
 MAX_PATH_LEN=200
 
 log_info() { printf "[setup] %s\n" "$*"; }
@@ -49,7 +49,7 @@ log_err()  { printf "[setup][error] %s\n" "$*" >&2; }
 # 1. Path length check (Windows MAX_PATH is 260 chars; keep repo path well below)
 path_len="${#REPO_ROOT}"
 if [[ "$path_len" -gt "$MAX_PATH_LEN" ]]; then
-  log_warn "Repository path length is $path_len chars ('$REPO_ROOT'). Consider moving to a short path like C:/clipforge."
+  log_warn "Repository path length is $path_len chars ('$REPO_ROOT'). Consider moving to a short path like C:/clipgrid."
 fi
 
 # 2. Check Python 3.10+
@@ -191,7 +191,7 @@ urllib.request.urlretrieve(sys.argv[1], sys.argv[2])
       verify_sha256 "$model_dest" "$MODEL_SHA256"
     fi
   else
-    log_info "No CLIPFORGE_MODEL_URL provided; first run of 'python -m app.server' will download the ~480 MB speech model if not cached."
+    log_info "No CLIPGRID_MODEL_URL provided; first run of 'python -m app.server' will download the ~480 MB speech model if not cached."
   fi
 fi
 
@@ -203,14 +203,14 @@ print(f"[setup] Self-check OK: Python {platform.python_version()}, SQLite {sqlit
 
 cat <<EOF
 
-[setup] ClipForge setup complete.
+[setup] ClipGrid setup complete.
 
 Next steps:
   1. Activate the virtual environment:
        Windows (Git Bash): source .venv/Scripts/activate
        Linux / macOS:      source .venv/bin/activate
   2. Review .env and place local credentials/certs in secrets/ (never commit secrets).
-  3. Start ClipForge:
+  3. Start ClipGrid:
         python -m app.server
   4. Open http://127.0.0.1:8090 in your browser.
 EOF

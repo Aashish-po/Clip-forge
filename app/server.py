@@ -1,4 +1,4 @@
-"""The web server: the front door of Clipforge.
+"""The web server: the front door of ClipGrid.
 
 Serves the built frontend and answers page requests. Every request passes through the Gate middleware, which decides
 who is asking, whether they are asking too fast, and how much they may send. That is where sign-in, rate limits and
@@ -70,7 +70,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
     # Increase default worker threads so blocking endpoint calls do not starve requests.
     anyio.to_thread.current_default_thread_limiter().total_tokens = int(
-        config.env("CLIPFORGE_REQUEST_THREADS", "64")
+        config.env("CLIPGRID_REQUEST_THREADS", "64")
     )
     db.init()
     for f in (config.TMP_DIR / "uploads").glob("*"):
@@ -81,7 +81,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     render.install_fonts()
     if _tools.missing():
         print("\n  " + _tools.HELP + "\n", flush=True)
-    if not transcribe.REMOTE and config.env("CLIPFORGE_FETCH_MODEL", "1") != "0":
+    if not transcribe.REMOTE and config.env("CLIPGRID_FETCH_MODEL", "1") != "0":
         from . import fetch_model
 
         threading.Thread(target=lambda: _quiet(fetch_model.ensure), daemon=True).start()
@@ -102,12 +102,12 @@ def _resolve_ui_dir() -> Path:
         return dist_dir
     fallback_dir = project_root / "ui"
     return (
-        fallback_dir if fallback_dir.is_dir() else Path("D:/project/clipforge/ui/dist")
+        fallback_dir if fallback_dir.is_dir() else Path("D:/project/clipgrid/ui/dist")
     )
 
 
 fastapi_app = FastAPI(
-    title="Clipforge",
+    title="ClipGrid",
     docs_url=None,
     redoc_url=None,
     openapi_url=None,
@@ -336,7 +336,7 @@ class Gate:
 
 
 def _trust_proxy() -> bool:
-    return (config.env("CLIPFORGE_TRUST_PROXY") or "").strip().lower() not in (
+    return (config.env("CLIPGRID_TRUST_PROXY") or "").strip().lower() not in (
         "",
         "0",
         "false",
@@ -351,7 +351,7 @@ def _ip(request: Request) -> str:
     fwd = ",".join(request.headers.getlist("x-forwarded-for"))
     if _trust_proxy() and fwd and _from_proxy(direct):
         peer = _valid_ip(fwd.rsplit(",", 1)[-1].strip()) or direct
-    named = config.env("CLIPFORGE_CLIENT_IP_HEADER")
+    named = config.env("CLIPGRID_CLIENT_IP_HEADER")
     if named and request.headers.get(named) and _from_cdn(peer):
         return _valid_ip(request.headers[named].split(",")[0].strip()[:64]) or peer
     return peer
@@ -363,7 +363,7 @@ _CDN_RANGES: list[IPv4Network | IPv6Network] | None = None
 def _from_cdn(addr: str) -> bool:
     global _CDN_RANGES
     if _CDN_RANGES is None:
-        ranges = config.env("CLIPFORGE_CDN_RANGES") or (
+        ranges = config.env("CLIPGRID_CDN_RANGES") or (
             "173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 "
             "190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 "
             "104.24.0.0/14 172.64.0.0/13 131.0.72.0/22"
@@ -446,7 +446,7 @@ def _host_ok(host: str) -> bool:
 def _on_this_computer(request: Request) -> bool:
     host = request.client.host if request.client else ""
     return host in ("127.0.0.1", "::1", "localhost") and not config.env(
-        "CLIPFORGE_TRUST_PROXY"
+        "CLIPGRID_TRUST_PROXY"
     )
 
 
@@ -584,10 +584,10 @@ def logout_page(request: Request) -> Response:
 LEGAL = {
     "privacy": (
         "Privacy Policy",
-        "How Clipforge collects, uses and protects your data.",
+        "How ClipGrid collects, uses and protects your data.",
     ),
-    "terms": ("Terms of Service", "The terms for using Clipforge."),
-    "acceptable-use": ("Acceptable Use Policy", "What you may do with Clipforge."),
+    "terms": ("Terms of Service", "The terms for using ClipGrid."),
+    "acceptable-use": ("Acceptable Use Policy", "What you may do with ClipGrid."),
 }
 
 
@@ -617,11 +617,11 @@ def legal_meta(page: str) -> dict[str, Any]:
         "desc": desc,
         "contact": who,
         "site": _h.escape(config.PUBLIC_URL),
-        "name": _h.escape(config.LEGAL_NAME or "Clipforge"),
+        "name": _h.escape(config.LEGAL_NAME or "ClipGrid"),
         "law": (
             f"the laws of {_h.escape(config.LEGAL_COUNTRY)}"
             if config.LEGAL_COUNTRY
-            else "the laws of the country where Clipforge's operator is established"
+            else "the laws of the country where ClipGrid's operator is established"
         ),
     }
 
@@ -1982,7 +1982,7 @@ def open_storage(request: Request) -> dict[str, bool]:
     _admin(request)
     if not _on_this_computer(request):
         raise HTTPException(
-            400, "The folder can only be opened on the computer Clipforge runs on."
+            400, "The folder can only be opened on the computer ClipGrid runs on."
         )
     try:
         storage.open_folder()
@@ -2160,16 +2160,16 @@ app: Any = Gate(fastapi_app)
 
 
 def main() -> None:
-    print(f"\n  Clipforge is running:  {config.PUBLIC_URL}\n")
+    print(f"\n  ClipGrid is running:  {config.PUBLIC_URL}\n")
     if not config.ACCOUNTS and (
         config.HTTPS or config.HOST not in ("127.0.0.1", "localhost", "::1")
     ):
         print(
-            "  Sign-in is off, so anyone who can reach this address can use Clipforge and its AI key.\n"
-            "  On a server other people can reach, set CLIPFORGE_ACCOUNTS=1 in .env.\n",
+            "  Sign-in is off, so anyone who can reach this address can use ClipGrid and its AI key.\n"
+            "  On a server other people can reach, set CLIPGRID_ACCOUNTS=1 in .env.\n",
             flush=True,
         )
-    if config.env("CLIPFORGE_AUTO_RELOAD") == "1":
+    if config.env("CLIPGRID_AUTO_RELOAD") == "1":
         uvicorn.run(
             "app.server:app",
             host=config.HOST,

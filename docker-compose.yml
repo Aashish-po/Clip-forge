@@ -3,13 +3,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-clipforge}
-      POSTGRES_USER: ${POSTGRES_USER:-clipforge}
+      POSTGRES_DB: ${POSTGRES_DB:-clipgrid}
+      POSTGRES_USER: ${POSTGRES_USER:-clipgrid}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clipforge} -d ${POSTGRES_DB:-clipforge}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clipgrid} -d ${POSTGRES_DB:-clipgrid}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -25,11 +25,11 @@ services:
     env_file:
       - .env
     environment:
-      CLIPFORGE_ACCOUNTS: ${CLIPFORGE_ACCOUNTS:-1}
-      CLIPFORGE_HOST: 0.0.0.0
-      CLIPFORGE_PORT: 8090
-      CLIPFORGE_DATA: /data
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-clipforge}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-clipforge}}
+      CLIPGRID_ACCOUNTS: ${CLIPGRID_ACCOUNTS:-1}
+      CLIPGRID_HOST: 0.0.0.0
+      CLIPGRID_PORT: 8090
+      CLIPGRID_DATA: /data
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-clipgrid}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-clipgrid}}
     volumes:
       - data:/data
       - ./secrets:/app/secrets:ro
@@ -47,7 +47,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      CLIPFORGE_DOMAIN: ${CLIPFORGE_DOMAIN:-clips.example.com}
+      CLIPGRID_DOMAIN: ${CLIPGRID_DOMAIN:-clips.example.com}
     volumes:
       - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./secrets:/etc/caddy/secrets:ro

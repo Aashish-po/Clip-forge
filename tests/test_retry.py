@@ -7,7 +7,7 @@ import os
 import sys
 import tempfile
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-retry-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-retry-")
 sys.path.insert(0, ".")
 from unittest.mock import patch
 from app import ai, brain, config

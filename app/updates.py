@@ -1,4 +1,4 @@
-"""Background update checker for ClipForge, querying GitHub for the latest version."""
+"""Background update checker for ClipGrid, querying GitHub for the latest version."""
 
 import re
 import threading
@@ -9,15 +9,13 @@ import httpx
 
 from . import config
 
-REPO = (
-    (config.env("CLIPFORGE_UPDATE_REPO") or "aashish-po/clipforge").strip().strip("/")
-)
-BRANCH = (config.env("CLIPFORGE_UPDATE_BRANCH") or "main").strip()
-ON = config.env("CLIPFORGE_UPDATE_CHECK", "1") != "0" and bool(
+REPO = (config.env("CLIPGRID_UPDATE_REPO") or "aashish-po/clipgrid").strip().strip("/")
+BRANCH = (config.env("CLIPGRID_UPDATE_BRANCH") or "main").strip()
+ON = config.env("CLIPGRID_UPDATE_CHECK", "1") != "0" and bool(
     re.fullmatch(r"[\w.\-]+/[\w.\-]+", REPO)
 )
 EVERY = 60
-UA = {"User-Agent": "Clipforge-update-check"}
+UA = {"User-Agent": "ClipGrid-update-check"}
 
 
 class _State(TypedDict):
@@ -60,7 +58,7 @@ def current() -> str:
 
 RUNNING = (
     current()
-)  # the code in memory: what Clipforge is actually running until it is restarted
+)  # the code in memory: what ClipGrid is actually running until it is restarted
 
 
 def fetch_latest() -> str:
@@ -154,7 +152,7 @@ def latest() -> dict[str, Any] | None:
 
 
 def start() -> None:
-    """Look every minute, in the background, for as long as Clipforge runs."""
+    """Look every minute, in the background, for as long as ClipGrid runs."""
     global _started
     if not ON or _started:
         return

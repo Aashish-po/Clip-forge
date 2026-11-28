@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-roman-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-roman-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
 from app import brain, roman
@@ -224,5 +224,5 @@ print("ALL PASSED" if not fails else f"{len(fails)} failed")
 
 import shutil as _shutil
 
-_shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+_shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 sys.exit(1 if fails else 0)

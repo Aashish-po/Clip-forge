@@ -541,7 +541,7 @@ def find_clips(
         note = "The AI was unavailable, so clips were picked by loudness only."
 
     use_scoring = bool(_SCORING_AVAILABLE and _sc_self_contained is not None) and (
-        os.environ.get("CLIPFORGE_SCORING", "").strip() in ("1", "true", "yes")
+        os.environ.get("CLIPGRID_SCORING", "").strip() in ("1", "true", "yes")
     )
 
     duration_int = int(duration) + 1

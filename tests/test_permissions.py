@@ -1,4 +1,4 @@
-"""Permission tests against a throwaway Clipforge server. Usage: test_permissions.py <base url> <project root> <python exe>"""
+"""Permission tests against a throwaway ClipGrid server. Usage: test_permissions.py <base url> <project root> <python exe>"""
 
 import os
 import subprocess

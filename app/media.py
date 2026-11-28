@@ -25,7 +25,7 @@ NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 YT_PAUSE = 600
 _yt_refused_until = 0.0
 YT_BLOCKED = (
-    "YouTube isn't letting Clipforge download videos right now. Upload the video file instead, or use a "
+    "YouTube isn't letting ClipGrid download videos right now. Upload the video file instead, or use a "
     "Twitch or Kick link. An admin can fix this by adding YouTube cookies under Settings, Connected apps. "
     "YouTube links will be tried again in a few minutes."
 )

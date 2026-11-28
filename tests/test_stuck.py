@@ -8,9 +8,9 @@ import tempfile
 import threading
 import time
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-stuck-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-stuck-")
 os.environ["DATABASE_URL"] = ""
-os.environ["CLIPFORGE_CLIP_MINUTES"] = "0.03"
+os.environ["CLIPGRID_CLIP_MINUTES"] = "0.03"
 sys.path.insert(0, ".")
 from concurrent.futures import ThreadPoolExecutor
 from app import brain, jobs, render, roman
@@ -160,7 +160,7 @@ check("a Hindi video's captions get it", "Hinglish" in seen[-1], True)
 # ---- one clip that hangs
 job = {
     "id": "job-12345678",
-    "dir": os.environ["CLIPFORGE_DATA"],
+    "dir": os.environ["CLIPGRID_DATA"],
     "creator": None,
     "user": "u_test01",
     "clips": [],
@@ -276,5 +276,5 @@ check(
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
 import shutil
 
-shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 sys.exit(1 if fails else 0)

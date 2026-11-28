@@ -5,7 +5,7 @@ import os
 import sys
 import tempfile
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-bigtext-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-bigtext-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
 from pathlib import Path  # noqa: E402
@@ -185,7 +185,7 @@ check(
 with patch.object(render, "_render_in", return_value={"file": "a.mp4"}) as encode:
     render.render_clip(
         Path("x.mp4"),
-        Path(os.environ["CLIPFORGE_DATA"]) / "out",
+        Path(os.environ["CLIPGRID_DATA"]) / "out",
         "a",
         {"start": 0, "end": 5, "title": "T", "description": "D text"},
         [],
@@ -202,5 +202,5 @@ print("ALL PASSED" if not fails else f"{len(fails)} failed")
 import shutil  # noqa: E402
 
 db.engine.dispose()
-shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 sys.exit(1 if fails else 0)

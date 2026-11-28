@@ -56,7 +56,7 @@ def precision_at_k(pred, truth, k=5, thr=0.3):
 
 
 def mid_sentence_rate(pred, words):
-    from src.clipforge.scoring.normalize import sentence_ends
+    from src.clipgrid.scoring.normalize import sentence_ends
 
     ends = set(round(x, 1) for x in sentence_ends(words))
     bad = 0

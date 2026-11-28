@@ -36,7 +36,7 @@ def rejects_caption_value(call):
 
 
 def main(data):
-    os.environ.update(CLIPFORGE_DATA=data, DATABASE_URL="", CLIPFORGE_ACCOUNTS="0")
+    os.environ.update(CLIPGRID_DATA=data, DATABASE_URL="", CLIPGRID_ACCOUNTS="0")
     from app import auth, brain, creators, ctx, db, jobs, render, roman, server
 
     db.init()

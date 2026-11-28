@@ -7,7 +7,7 @@ import tempfile
 import zipfile
 import shutil
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-del-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-del-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
 from pathlib import Path
@@ -199,5 +199,5 @@ check("the same email can sign up again afterwards, as a new account", a2.id != 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
 
 
-shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 sys.exit(1 if fails else 0)

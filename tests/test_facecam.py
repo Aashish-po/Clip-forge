@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-facecam-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-facecam-")
 sys.path.insert(0, ".")
 from app import facecam, render
 

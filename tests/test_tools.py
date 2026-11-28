@@ -9,15 +9,15 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-tools-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-tools-")
 os.environ["DATABASE_URL"] = ""
 os.environ.pop(
-    "CLIPFORGE_MODELS", None
+    "CLIPGRID_MODELS", None
 )  # this test makes and removes a model: only ever inside its own folder
 os.environ.update(
-    CLIPFORGE_AI_PROVIDER="gemini",
-    CLIPFORGE_AI_MODELS="gemini-old",
-    CLIPFORGE_AI_KEY="test-key-123456",
+    CLIPGRID_AI_PROVIDER="gemini",
+    CLIPGRID_AI_MODELS="gemini-old",
+    CLIPGRID_AI_KEY="test-key-123456",
 )
 sys.path.insert(0, ".")
 from app import ai, config, fetch_model, safe, tools
@@ -73,14 +73,14 @@ check(
     ([], True),
 )
 os.environ["PATH"] = real_path
-os.environ["CLIPFORGE_FFMPEG_DIR"] = hidden
+os.environ["CLIPGRID_FFMPEG_DIR"] = hidden
 tools._places = real_places
-check("CLIPFORGE_FFMPEG_DIR is looked in first", tools._places()[0], Path(hidden))
+check("CLIPGRID_FFMPEG_DIR is looked in first", tools._places()[0], Path(hidden))
 tools.setup()
 
 # ---- the speech model
 d = config.ASR_MODEL_DIR
-assert str(d).startswith(os.environ["CLIPFORGE_DATA"]), (
+assert str(d).startswith(os.environ["CLIPGRID_DATA"]), (
     "the test must only touch its own folder"
 )
 check("no model to begin with", fetch_model.ready(), False)
@@ -180,9 +180,7 @@ check(
     "getaddrinfo failed" in said,
     True,
 )
-check(
-    "and so is how to try again by hand", "python -m app.fetch_model" in said, True
-)
+check("and so is how to try again by hand", "python -m app.fetch_model" in said, True)
 fetch_model.urllib.request.urlopen = lambda req, timeout=None: Stream(
     model_bytes(), stall=True
 )
@@ -236,6 +234,6 @@ check(
 )
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
-shutil.rmtree(os.environ["CLIPFORGE_DATA"], ignore_errors=True)
+shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)
 shutil.rmtree(hidden, ignore_errors=True)
 sys.exit(1 if fails else 0)

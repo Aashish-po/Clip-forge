@@ -1,10 +1,10 @@
-"""Where Clipforge keeps everything: one folder, which the owner can see, open and move.
+"""Where ClipGrid keeps everything: one folder, which the owner can see, open and move.
 
-Everything Clipforge makes or downloads lives in one folder: the videos, the clips, the recordings, the list of
-creators, the database and the speech model. By default that is the "data" folder inside Clipforge's own folder.
+Everything ClipGrid makes or downloads lives in one folder: the videos, the clips, the recordings, the list of
+creators, the database and the speech model. By default that is the "data" folder inside ClipGrid's own folder.
 It can be moved (to a bigger drive, for instance) from Settings, Storage: the choice is written to storage.json,
-and the next time Clipforge starts it moves what is there and carries on from the new place (see config.py; nothing
-is moved while Clipforge is running, when files are open)."""
+and the next time ClipGrid starts it moves what is there and carries on from the new place (see config.py; nothing
+is moved while ClipGrid is running, when files are open)."""
 
 import json
 import os
@@ -31,7 +31,7 @@ def _size(folder: Path) -> int:
 
 
 def used_bytes() -> int:
-    """How much Clipforge's folder holds. Added up at most once a minute."""
+    """How much ClipGrid's folder holds. Added up at most once a minute."""
     if time.time() - _used["at"] > 60:
         _used.update(at=time.time(), bytes=_size(config.DATA_DIR))
     return cast(int, _used["bytes"])
@@ -49,9 +49,9 @@ def full_message() -> str:
     except OSError:
         free = 0.0
     return (
-        f"The drive Clipforge saves to ({drive_of(config.DATA_DIR)}) is almost full: {free:.1f} GB free, and Clipforge needs "
+        f"The drive ClipGrid saves to ({drive_of(config.DATA_DIR)}) is almost full: {free:.1f} GB free, and ClipGrid needs "
         f"at least {load.MIN_FREE_DISK_GB:g} GB to make clips safely. Free up some space on that drive, or move "
-        f"Clipforge's folder to a bigger drive in Settings, Storage."
+        f"ClipGrid's folder to a bigger drive in Settings, Storage."
     )
 
 
@@ -89,13 +89,13 @@ def info(local: bool) -> dict[str, Any]:
         "full": free < load.MIN_FREE_DISK_GB,
         "fixed": config.DATA_FROM == "env",
         "pending": pending(),
-        # opening a folder or showing a "choose folder" window only makes sense on the computer Clipforge runs on
+        # opening a folder or showing a "choose folder" window only makes sense on the computer ClipGrid runs on
         "local": bool(local),
     }
 
 
 def open_folder() -> None:
-    """Show Clipforge's folder in the computer's file manager."""
+    """Show ClipGrid's folder in the computer's file manager."""
     p = str(config.DATA_DIR.resolve())
     if sys.platform == "win32":
         os.startfile(p)  # noqa: S606 - the owner's own folder, on their own computer
@@ -107,7 +107,7 @@ def open_folder() -> None:
 
 _PICK = (
     "import tkinter as tk\nfrom tkinter import filedialog\nr = tk.Tk()\nr.withdraw()\nr.attributes('-topmost', True)\n"
-    "print(filedialog.askdirectory(title='Choose where Clipforge keeps its videos and clips') or '')\n"
+    "print(filedialog.askdirectory(title='Choose where ClipGrid keeps its videos and clips') or '')\n"
 )
 
 
@@ -132,36 +132,34 @@ def change(path: str, move: bool = True) -> dict[str, Any]:
     start; with `move`, what is in the current folder is moved there then."""
     if config.DATA_FROM == "env":
         raise ValueError(
-            "The folder is set with CLIPFORGE_DATA in the .env file. Change it there, or remove that line to choose it here."
+            "The folder is set with CLIPGRID_DATA in the .env file. Change it there, or remove that line to choose it here."
         )
     raw = str(path or "").strip().strip('"')
     if not raw:
         raise ValueError("Choose a folder.")
     new = Path(os.path.expanduser(raw))
     if not new.is_absolute():
-        raise ValueError(
-            "Give the whole path of the folder, for example D:\\Clipforge."
-        )
+        raise ValueError("Give the whole path of the folder, for example D:\\ClipGrid.")
     new, old = new.resolve(), config.DATA_DIR.resolve()
     if new == old:
-        raise ValueError("That is the folder Clipforge already uses.")
+        raise ValueError("That is the folder ClipGrid already uses.")
     if old in new.parents or new in old.parents:
         raise ValueError(
-            "Choose a folder that is not inside Clipforge's current folder (or the other way round)."
+            "Choose a folder that is not inside ClipGrid's current folder (or the other way round)."
         )
     try:
         new.mkdir(parents=True, exist_ok=True)
-        probe = new / ".clipforge-write-test"
+        probe = new / ".clipgrid-write-test"
         probe.write_text("ok", encoding="utf-8")
         probe.unlink()
     except OSError:
         raise ValueError(
-            "Clipforge can't write to that folder. Choose another one, or check the drive is connected."
+            "ClipGrid can't write to that folder. Choose another one, or check the drive is connected."
         )
     need = used_bytes() / 1e9 if move and drive_of(new) != drive_of(old) else 0.0
     if shutil_free(new) < need + load.MIN_FREE_DISK_GB:
         raise ValueError(
-            f"There isn't enough room there: {shutil_free(new):.1f} GB free, and Clipforge needs about "
+            f"There isn't enough room there: {shutil_free(new):.1f} GB free, and ClipGrid needs about "
             f"{need + load.MIN_FREE_DISK_GB:.1f} GB."
         )
     data = {"path": str(new)}

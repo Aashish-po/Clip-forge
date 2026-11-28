@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-static-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-static-")
 sys.path.insert(0, ".")
 from app import config, quality
 
@@ -22,7 +22,7 @@ def check(n, got, want=True):
 
 
 # ---- a short video: moving picture for four seconds, then a frozen screen
-path = os.path.join(os.environ["CLIPFORGE_DATA"], "with_slate.mp4")
+path = os.path.join(os.environ["CLIPGRID_DATA"], "with_slate.mp4")
 subprocess.run(
     [
         "ffmpeg",
@@ -61,7 +61,7 @@ check(
 check("a clip on the gameplay is not", quality.static_overlap(0.0, 3.0, ranges) < 1.0)
 
 # ---- a video that never moves is one long static stretch
-still = os.path.join(os.environ["CLIPFORGE_DATA"], "still.mp4")
+still = os.path.join(os.environ["CLIPGRID_DATA"], "still.mp4")
 subprocess.run(
     [
         "ffmpeg",
@@ -88,7 +88,7 @@ check(
 # ---- a missing file must not stop a job
 check(
     "a file that cannot be read gives nothing, not an error",
-    quality.static_ranges(os.path.join(os.environ["CLIPFORGE_DATA"], "nope.mp4")),
+    quality.static_ranges(os.path.join(os.environ["CLIPGRID_DATA"], "nope.mp4")),
     [],
 )
 

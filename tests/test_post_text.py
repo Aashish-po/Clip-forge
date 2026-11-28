@@ -43,7 +43,7 @@ def fails_with(call, status, word=""):
 
 
 def main(data):
-    os.environ.update(CLIPFORGE_DATA=data, DATABASE_URL="", CLIPFORGE_ACCOUNTS="0")
+    os.environ.update(CLIPGRID_DATA=data, DATABASE_URL="", CLIPGRID_ACCOUNTS="0")
     from app import auth, brain, ctx, db, jobs, posting, server
 
     db.init()

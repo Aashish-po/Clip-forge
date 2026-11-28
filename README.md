@@ -1,8 +1,8 @@
-# ClipForge
+# ClipGrid
 
-![ClipForge App Preview](ui/public/preview.png)
+![ClipGrid App Preview](ui/public/preview.png)
 
-ClipForge turns long-form videos and live streams into `1080 × 1920` (9:16) vertical clips with word-timed captions, hooks, titles, and policy-controlled publishing for YouTube Shorts, Instagram Reels, TikTok, and other short-form platforms.
+ClipGrid turns long-form videos and live streams into `1080 × 1920` (9:16) vertical clips with word-timed captions, hooks, titles, and policy-controlled publishing for YouTube Shorts, Instagram Reels, TikTok, and other short-form platforms.
 
 **Local-first, private, and fork-and-run:** Your media, transcripts, signal tracks, database, and credentials stay on your own machine—no cloud relay or AI markup fees.
 
@@ -13,9 +13,9 @@ ClipForge turns long-form videos and live streams into `1080 × 1920` (9:16) ver
 
 ---
 
-## Why ClipForge?
+## Why ClipGrid?
 
-Most creators produce hours of content but only publish a handful of shareable moments. ClipForge automates the entire repurposing workflow locally:
+Most creators produce hours of content but only publish a handful of shareable moments. ClipGrid automates the entire repurposing workflow locally:
 
 - **Highlight Detection:** Fuses audio spikes, laughter, unique-chatter velocity, and transcript scoring—with optional LLM reranking.
 - **Live Stream Governor:** Monitors streams with a disk-backed ring buffer and automatically defers heavy renders while you are gaming so FPS stays untouched.
@@ -56,7 +56,7 @@ Learn more in [GAMING.md](GAMING.md).
 
 - **Autonomy Levels (`L0`–`L3`):** Choose between manual library-only (`L0`), inbox review (`L1`), auto-post with a timed veto window (`L2`), or full autopilot (`L3`).
 - **Hard Rights Ceilings:** Maximum allowed autonomy is enforced in pure code by `(source_rights, platform)` pairs—`unverified` sources are restricted to `L0`, `authorized` sources cap at `L1` (or `L0` on TikTok), and `owned` sources unlock up to `L3` where permitted.
-- **Platform Support:** Direct resumable uploads to **YouTube Shorts** and **Instagram Reels**, with **TikTok** and **Facebook Reels** supported through ClipForge's extensible platform adapter layer.
+- **Platform Support:** Direct resumable uploads to **YouTube Shorts** and **Instagram Reels**, with **TikTok** and **Facebook Reels** supported through ClipGrid's extensible platform adapter layer.
 - **Exactly-Once Outbox:** Tracks `idempotency_key` and persists `remote_handle` before final commit so retries or crashes reconcile cleanly and never double-post.
 
 ### Bring Your Own AI & Credentials
@@ -130,7 +130,7 @@ flowchart TD
 - **FFmpeg** (with NVENC support optional for hardware-accelerated rendering)
 - **Git**
 
-> **Windows Tip:** Install into a short path such as `C:\clipforge` to avoid Windows 260-character path limits during media processing.
+> **Windows Tip:** Install into a short path such as `C:\clipgrid` to avoid Windows 260-character path limits during media processing.
 
 ### 1. Clone & Run Setup
 
@@ -138,8 +138,8 @@ flowchart TD
 # Windows (Git Bash) — install prerequisites if needed:
 # winget install Gyan.FFmpeg Python.Python.3.11 Git.Git
 
-git clone <your-fork-url> C:/clipforge
-cd C:/clipforge
+git clone <your-fork-url> C:/clipgrid
+cd C:/clipgrid
 bash scripts/setup.sh
 
 ```
@@ -148,7 +148,7 @@ The setup script creates `.venv`, installs pinned dependencies, downloads the En
 
 *(Manual setup alternative: `python -m venv .venv && pip install -r requirements.txt`)*
 
-### 2. Launch ClipForge
+### 2. Launch ClipGrid
 
 ```bash
 python -m app.server
@@ -157,7 +157,7 @@ python -m app.server
 
 Open **`http://127.0.0.1:8090`** in your browser and follow the setup wizard to:
 
-1. Add an AI provider in **Settings -> AI** (optional—ClipForge runs without AI using numeric signal scoring).
+1. Add an AI provider in **Settings -> AI** (optional—ClipGrid runs without AI using numeric signal scoring).
 2. Connect your platform credentials using Bring-Your-Own developer apps (e.g., Google Cloud desktop OAuth `client_secret.json` for YouTube Data API v3, Twitch client ID/secret for live streams).
 3. Configure source rights (`owned` / `authorized` / `unverified`) and posting autonomy levels.
 
@@ -165,13 +165,13 @@ Open **`http://127.0.0.1:8090`** in your browser and follow the setup wizard to:
 
 ## Deployment Modes
 
-ClipForge runs the exact same pipeline across three deployment configurations:
+ClipGrid runs the exact same pipeline across three deployment configurations:
 
 | Mode | Database | Auth & Network | Best For |
 | --- | --- | --- | --- |
 | **Local (Default)** | SQLite (WAL mode) | Bound to `127.0.0.1`, OS Keychain | Single streamer running on one PC |
 | **Local + GPU Worker** | SQLite (WAL mode) | Token-authenticated remote `asr_worker` | Gaming PC + secondary machine for ASR |
-| **Server / Production** | PostgreSQL | User accounts enabled (`CLIPFORGE_ACCOUNTS=1`) + Caddy HTTPS | Multi-user or dedicated Linux host (`docker compose`) |
+| **Server / Production** | PostgreSQL | User accounts enabled (`CLIPGRID_ACCOUNTS=1`) + Caddy HTTPS | Multi-user or dedicated Linux host (`docker compose`) |
 
 For full Linux server and Docker Compose deployment instructions, see [DEPLOY.md](DEPLOY.md).
 
@@ -190,7 +190,7 @@ For full Linux server and Docker Compose deployment instructions, see [DEPLOY.md
 ## Architecture & Project Layout
 
 ```text
-clipforge/
+clipgrid/
 ├─ app/                 # Active backend runtime (server, ingest, ASR, live, scoring, rendering, publishing)
 ├─ ui/                  # Frontend UI (Clip Inbox, Live Console, Settings, Autopilot views)
 ├─ infra/               # Reverse proxy configs (Nginx, Traefik) and GPU ASR worker Docker setup
@@ -223,7 +223,7 @@ flowchart LR
     UP[Uploaded File]:::ext
   end
 
-  subgraph Local["User Machine (ClipForge)"]
+  subgraph Local["User Machine (ClipGrid)"]
     ING[Ingest + Ring Buffer]
     SIG[Signal Extractors]
     SCO[Scoring Core - Pure]
@@ -395,7 +395,7 @@ Each pipeline stage writes artifacts to content-addressed storage keyed by deter
 | Candidate transcript windows | Optional | Sent only to user-configured LLM provider (stays local when using Ollama) |
 | Rendered vertical clips | Until published | Uploaded only to user-authorized target platforms |
 | OAuth & API credentials | Yes (OS keychain) | Sent only to the issuing platform/provider |
-| Update check | Opt-out | Sends commit hashes to GitHub unless `CLIPFORGE_UPDATE_CHECK=0` |
+| Update check | Opt-out | Sends commit hashes to GitHub unless `CLIPGRID_UPDATE_CHECK=0` |
 | Telemetry | Yes | None collected by default |
 
 All outbound HTTP traffic logs `(ts, provider, purpose, bytes)` to `egress_log` (surfaced in Settings) and supports optional host allowlisting.
@@ -404,7 +404,7 @@ All outbound HTTP traffic logs `(ts, provider, purpose, bytes)` to `egress_log` 
 
 - **Local API CSRF / Cross-Origin Access:** Binds to `127.0.0.1`, validates `Host` and `Origin` headers on mutating endpoints, and uses per-install API tokens.
 - **Prompt Injection:** All transcript and chat text passes through `_safe` before prompt insertion and `_text` on output; LLM responses are schema-validated and never executed.
-- **SSRF:** URL ingestion enforces `CLIPFORGE_ALLOWED_SITES` and blocks private/loopback IP ranges post-DNS resolution.
+- **SSRF:** URL ingestion enforces `CLIPGRID_ALLOWED_SITES` and blocks private/loopback IP ranges post-DNS resolution.
 - **Media Processing Safety:** FFmpeg runs as a bounded subprocess with timeouts after input probe validation.
 - **Supply Chain:** Dependencies are pinned; `yt-dlp` updates pass a canary test suite before adoption.
 
@@ -450,8 +450,8 @@ cp .env.example .env
 Key configuration categories include:
 
 - **Database & Storage:** SQLite path or PostgreSQL connection, render retention TTL (default 14 days), ring buffer byte/duration caps
-- **Live & Resource Governor:** CPU/GPU throttling thresholds, remote `CLIPFORGE_ASR_URL` and `CLIPFORGE_ASR_TOKEN` worker settings
-- **Security & Networking:** Allowed source domains (`CLIPFORGE_ALLOWED_SITES`), multi-user account mode (`CLIPFORGE_ACCOUNTS`), update check toggle (`CLIPFORGE_UPDATE_CHECK`), and `secrets/` directory for local credentials
+- **Live & Resource Governor:** CPU/GPU throttling thresholds, remote `CLIPGRID_ASR_URL` and `CLIPGRID_ASR_TOKEN` worker settings
+- **Security & Networking:** Allowed source domains (`CLIPGRID_ALLOWED_SITES`), multi-user account mode (`CLIPGRID_ACCOUNTS`), update check toggle (`CLIPGRID_UPDATE_CHECK`), and `secrets/` directory for local credentials
 - **Publishing Limits:** Default daily posting caps, minimum spacing, quiet hours, and rate-limit controls
 
 ---
@@ -492,7 +492,7 @@ See [AGENTS.md](AGENTS.md) for architecture rules, golden-set evaluation gates, 
 
 ## Development Principles
 
-ClipForge prioritizes:
+ClipGrid prioritizes:
 
 1. Reliability
 2. User data safety
@@ -507,7 +507,7 @@ Every contribution should preserve existing user workflows and avoid introducing
 
 ## License & Responsible Use
 
-ClipForge is open-source software released under the [MIT License](https://www.google.com/search?q=LICENSE). You are free to use, modify, distribute, self-host, and commercially use the software under its terms.
+ClipGrid is open-source software released under the [MIT License](https://www.google.com/search?q=LICENSE). You are free to use, modify, distribute, self-host, and commercially use the software under its terms.
 
 Only clip, repurpose, or publish content that you own or have explicit authorization to use. Always comply with platform Terms of Service, copyright laws, and creator permissions—responsibility for published content remains with the user.
 

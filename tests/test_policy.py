@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.clipforge.domain.policy import (  # type: ignore[import-not-found]
+from src.clipgrid.domain.policy import (  # type: ignore[import-not-found]
     Rights,
     Level,
     check_post,

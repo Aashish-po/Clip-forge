@@ -76,7 +76,7 @@ export default function Reset() {
         </h2>
         <p className="text-sm text-[#8A9A94] mb-6 text-center">
           {token
-            ? "Choose a new password for your Clipforge account."
+            ? "Choose a new password for your ClipGrid account."
             : "Enter your account email and we will send you a reset link."}
         </p>
 

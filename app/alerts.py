@@ -95,7 +95,7 @@ def notify(text: str, kind: str = "live", link: str = "") -> None:
         pass
     if configured():
         threading.Thread(
-            target=ctx.bind(send), args=("Clipforge: " + text,), daemon=True
+            target=ctx.bind(send), args=("ClipGrid: " + text,), daemon=True
         ).start()
 
 

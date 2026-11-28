@@ -1,14 +1,14 @@
-"""Export AI4Bharat's Nepali speech model for Clipforge, or try it on real videos.
+"""Export AI4Bharat's Nepali speech model for ClipGrid, or try it on real videos.
 
-This is run once by whoever publishes the Nepali model, not by people using Clipforge.
-Clipforge itself only downloads the finished archive this makes.
+This is run once by whoever publishes the Nepali model, not by people using ClipGrid.
+ClipGrid itself only downloads the finished archive this makes.
 
 1. Make the model files (needs a separate Python with NVIDIA's NeMo toolkit; Linux or Google Colab is easiest):
        pip install "nemo_toolkit[asr]" onnx onnxruntime
        python tools/export_nepali_model.py export
      This writes sherpa-onnx-nemo-indicconformer-ne-int8/ and its .tar.bz2 archive.
 
-2. Try it on a few videos or audio files (in Clipforge's own Python, with ffmpeg):
+2. Try it on a few videos or audio files (in ClipGrid's own Python, with ffmpeg):
        python tools/export_nepali_model.py try sherpa-onnx-nemo-indicconformer-ne-int8 news.mp4 vlog.mp4 ...
      It prints what it heard, with the time of each word, so you can judge it by eye.
 

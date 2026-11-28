@@ -171,7 +171,7 @@ def _fetch(lang: str) -> None:
         got_sha = _save(lang, tmp)
         if want and got_sha != want:
             raise WrongFile(
-                f"its fingerprint (SHA-256) is {got_sha}, but Clipforge expects {want}"
+                f"its fingerprint (SHA-256) is {got_sha}, but ClipGrid expects {want}"
             )
         shutil.rmtree(part, ignore_errors=True)
         part.mkdir()
@@ -197,7 +197,7 @@ def _fetch(lang: str) -> None:
     except WrongFile as e:
         st["error"] = f"The downloaded file is not the expected one: {e}."
         raise RuntimeError(
-            f"Clipforge downloaded the {label(lang)} speech model, but the file is not the one it expects, "
+            f"ClipGrid downloaded the {label(lang)} speech model, but the file is not the one it expects, "
             "so it was not used: it may have been changed or damaged on the way. Nothing was unpacked. "
             "Try again later. If a different download address was set (a mirror), it must hold the very "
             f"same file. Details: {e}."
@@ -205,7 +205,7 @@ def _fetch(lang: str) -> None:
     except Exception as e:  # noqa: BLE001
         st["error"] = safe.friendly(e, 200)
         raise RuntimeError(
-            f"Clipforge couldn't download its {label(lang)} speech model (about {size} MB, needed once). "
+            f"ClipGrid couldn't download its {label(lang)} speech model (about {size} MB, needed once). "
             "Check the internet connection and free disk space, then try again, or run "
             f"python -m app.fetch_model {lang} to see what goes wrong. What it reported: {st['error']}"
         ) from e
@@ -237,7 +237,7 @@ def start(lang: str) -> None:
 
 
 def remove(lang: str) -> None:
-    """Delete a downloaded model to free the space. English stays: it is what Clipforge uses by default."""
+    """Delete a downloaded model to free the space. English stays: it is what ClipGrid uses by default."""
     from . import transcribe
 
     if lang == DEFAULT:

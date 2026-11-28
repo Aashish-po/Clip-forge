@@ -34,12 +34,12 @@ except ImportError:
     pass
 
 BUSY_CPU = float(
-    config.env("CLIPFORGE_BUSY_CPU", "82")
+    config.env("CLIPGRID_BUSY_CPU", "82")
 )  # percent: above this, no extra videos are started
-MIN_FREE_RAM_GB = float(config.env("CLIPFORGE_MIN_FREE_RAM_GB", "1.5"))
-MIN_FREE_DISK_GB = float(config.env("CLIPFORGE_MIN_FREE_DISK_GB", "3"))
+MIN_FREE_RAM_GB = float(config.env("CLIPGRID_MIN_FREE_RAM_GB", "1.5"))
+MIN_FREE_DISK_GB = float(config.env("CLIPGRID_MIN_FREE_DISK_GB", "3"))
 BUSY_GPU = float(
-    config.env("CLIPFORGE_BUSY_GPU", "85")
+    config.env("CLIPGRID_BUSY_GPU", "85")
 )  # percent: above this, renders are deferred
 
 _state: dict[str, Any] = {

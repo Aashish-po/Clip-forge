@@ -7,7 +7,7 @@ import sys
 import tempfile
 import time
 
-os.environ["CLIPFORGE_DATA"] = tempfile.mkdtemp(prefix="pc-robust-")
+os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-robust-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
 from app import admin, auth, creators, ctx, db, live, load
@@ -67,7 +67,7 @@ with ctx.as_user(a.id):
     )
 
 # ---------------------------------------------------------------- the machine monitor on this computer
-# The processor and memory readings are written per platform. On one Clipforge cannot measure, free memory falls
+# The processor and memory readings are written per platform. On one ClipGrid cannot measure, free memory falls
 # back to a fixed 99.0 GB and the processor reads 0 forever, so busy() never fires and the guard that holds new
 # videos back while the machine is full is silently off. These two checks are what notice that.
 try:  # macOS updates these counts lazily, so wait for them to move rather than assume a gap
