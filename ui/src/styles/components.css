@@ -1,0 +1,178 @@
+/* Component styles for Clipforge UI.
+   Uses design tokens from theme.css: colors, spacing, radii, fonts.
+   All hover states change colour only — no shadows. */
+
+/* --- Buttons --- */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  padding: var(--s3) var(--s5);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  border-radius: var(--r-lg);
+  background: var(--primary-500);
+  color: var(--ink);
+  border: none;
+  cursor: pointer;
+  transition:
+    background-color var(--ease),
+    color var(--ease);
+}
+.btn-primary:hover {
+  background: var(--primary-hover);
+  color: var(--ink);
+}
+.btn-primary:focus-visible {
+  outline: 2px solid var(--primary-400);
+  outline-offset: 2px;
+  border-radius: var(--r-lg);
+}
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* .btn-secondary removed — use actions in toolbar */
+
+/* .btn-danger removed — use text color instead */
+
+/* --- Inputs --- */
+.input {
+  display: inline-block;
+  padding: var(--s2) var(--s4);
+  font-size: var(--text-sm);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--bg);
+  border: 1px solid var(--border-input);
+  border-radius: var(--r-md);
+  width: 100%;
+  box-sizing: border-box;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--primary-500);
+  background: var(--surface-1);
+}
+
+/* --- NavLinks — matches Layout.tsx navClass logic but in CSS --- */
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s3);
+  border-radius: var(--r-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  font-weight: 550;
+  transition:
+    background-color var(--ease),
+    color var(--ease),
+    border-color var(--ease);
+  min-height: 36px;
+}
+.nav-link:hover {
+  background: var(--surface-1);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.nav-link.active {
+  background: var(--surface-2);
+  color: var(--primary-400);
+  border-left: 2px solid var(--primary-500);
+}
+.nav-link .icon {
+  color: currentColor;
+  flex: 0 0 auto;
+  opacity: 0.92;
+}
+
+/* --- Progress bar --- */
+.progress-bar {
+  width: 100%;
+  height: var(--s2);
+  background: var(--bg);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.progress-fill {
+  height: 100%;
+  background: var(--primary-500);
+  width: 0%;
+  transition: width var(--ease);
+  border-radius: var(--r-pill);
+}
+
+/* --- Card header / section --- */
+.card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.card-header .muted {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+/* --- Badge / label --- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--s1) var(--s2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}
+
+/* --- Status dot --- */
+.status-dot {
+  width: var(--s2);
+  height: var(--s2);
+  border-radius: 50%;
+  background: var(--primary-400);
+  box-shadow: none;
+  border: 1px solid var(--bg);
+}
+
+/* --- Table row / job item --- */
+.job-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  padding: var(--s4) var(--s3);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  transition: background-color var(--ease);
+}
+.job-item:hover {
+  background: var(--surface-1);
+}
+
+/* --- Toolbar actions --- */
+.toolbar-action {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  transition: background-color var(--ease);
+}
+.toolbar-action:hover {
+  background: var(--primary-500);
+  color: var(--ink);
+}
