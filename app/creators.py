@@ -141,6 +141,30 @@ def root(cid: str | None) -> Path:
     return _root() / cid
 
 
+_CREATOR_ID_RE = re.compile(r"^[\w\-]{1,64}$")
+_CREATOR_FILE_RE = re.compile(r"^[\w.\-]{1,128}$")
+
+
+def _creator_dir(creators_root: Path, cid: str) -> Path:
+    if not _CREATOR_ID_RE.fullmatch(cid or "") or cid in (".", ".."):
+        raise ValueError("Invalid creator ID.")
+    root = creators_root.resolve()
+    cdir = (root / cid).resolve()
+    if not cdir.is_relative_to(root) or cdir == root:
+        raise ValueError("Invalid creator directory.")
+    return cdir
+
+
+def _creator_artifact_path(creators_root: Path, cid: str, filename: str) -> Path:
+    if not _CREATOR_FILE_RE.fullmatch(filename or "") or filename in (".", ".."):
+        raise ValueError("Invalid creator file name.")
+    cdir = _creator_dir(creators_root, cid)
+    artifact = (cdir / filename).resolve()
+    if not artifact.is_relative_to(cdir):
+        raise ValueError("Creator file path escapes directory.")
+    return artifact
+
+
 def _clean(data: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for k in DEFAULTS:
@@ -362,7 +386,7 @@ def read_log(cid: str, n: int = 40) -> list[dict[str, Any]]:
 
 def delete(cid: str) -> bool:
     """Delete a creator and its associated files."""
-    p = root(cid)
+    p = _creator_dir(_root(), cid)
     if not p.exists():
         return False
     shutil.rmtree(str(p), ignore_errors=True)

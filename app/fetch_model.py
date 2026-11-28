@@ -8,7 +8,11 @@ A model is unpacked next to where it will live and moved into place only when it
 cut off can never leave half a model behind. When a model's fingerprint (SHA-256) is known, the downloaded file is
 checked against it before anything is unpacked. (python -m app.fetch_model [language] gets one ahead of time.)"""
 
+from __future__ import annotations
+
+from collections.abc import Mapping
 import hashlib
+import re
 import shutil
 import sys
 import tarfile
@@ -72,6 +76,45 @@ WAIT = 60  # seconds of silence from the connection before giving up, so a stall
 _locks = {lang: threading.Lock() for lang in MODELS}
 state = {lang: {"doing": False, "percent": 0, "error": ""} for lang in MODELS}
 
+_MODEL_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,63}$")
+
+
+def _model_key_or_raise(lang: str, allowed_models: Mapping[str, object] | None = None) -> str:
+    key = str(lang or "").strip()
+    if not _MODEL_KEY_RE.fullmatch(key):
+        raise ValueError("Invalid model identifier.")
+    if allowed_models is not None and key not in allowed_models:
+        raise KeyError(f"Unknown model: {key}")
+    if allowed_models is not None:
+        return next(k for k in allowed_models if k == key)
+    return key
+
+
+def _model_path(cache_root: Path, lang: str, *parts: str, allowed_models: Mapping[str, object] | None = None) -> Path:
+    safe_key = _model_key_or_raise(lang, allowed_models=allowed_models)
+    root = cache_root.resolve()
+    model_dir = (root / safe_key).resolve()
+    if not model_dir.is_relative_to(root) or model_dir == root:
+        raise ValueError("Model directory escapes cache root.")
+    current = model_dir
+    for part in parts:
+        if not part or part in (".", "..") or "/" in part or "\\" in part:
+            raise ValueError("Invalid path segment.")
+        current = (current / part).resolve()
+        if not current.is_relative_to(model_dir):
+            raise ValueError("Model artifact path escapes model directory.")
+    return current
+
+
+def _within_models_dir(*parts: str) -> Path:
+    root = config.MODELS_DIR.resolve()
+    target = root
+    for part in parts:
+        target = (target / part).resolve()
+        if not target.is_relative_to(root):
+            raise ValueError("Model path escapes the models directory.")
+    return target
+
 
 class WrongFile(Exception):
     """The downloaded file is not the one expected: its fingerprint does not match."""
@@ -86,7 +129,11 @@ def label(lang: str) -> str:
 
 
 def folder(lang: str = DEFAULT) -> Path:
-    return config.MODELS_DIR / MODELS[lang][1]
+    root = config.MODELS_DIR.resolve()
+    target = (root / MODELS[lang][1]).resolve()
+    if not target.is_relative_to(root) or target == root:
+        raise ValueError("Model directory escapes the models directory.")
+    return target
 
 
 def ready(lang: str = DEFAULT) -> bool:
@@ -139,6 +186,8 @@ def uninstall(lang: str = DEFAULT) -> None:
 
 def _save(lang: str, dest: Path) -> str:
     """Save the archive to dest, giving up if the connection goes quiet for WAIT seconds. Returns its SHA-256."""
+    if not dest.resolve().is_relative_to(config.MODELS_DIR.resolve()):
+        raise ValueError("Model download path escapes the models directory.")
     st, digest = state[lang], hashlib.sha256()
     with (
         urllib.request.urlopen(MODELS[lang][2], timeout=WAIT) as r,
@@ -155,6 +204,7 @@ def _save(lang: str, dest: Path) -> str:
 
 
 def _fetch(lang: str) -> None:
+    lang = _model_key_or_raise(lang, MODELS)
     name, size, want = MODELS[lang][1], MODELS[lang][3], MODELS[lang][5]
     st = state[lang]
     st.update(doing=True, percent=0, error="")
@@ -164,8 +214,8 @@ def _fetch(lang: str) -> None:
     )
     config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
     tmp, part = (
-        config.MODELS_DIR / f"speech-model-{lang}.tar.bz2",
-        config.MODELS_DIR / f"speech-model-{lang}.unpacking",
+        _within_models_dir(f"speech-model-{lang}.tar.bz2"),
+        _within_models_dir(f"speech-model-{lang}.unpacking"),
     )
     try:
         got_sha = _save(lang, tmp)
@@ -176,6 +226,7 @@ def _fetch(lang: str) -> None:
         shutil.rmtree(part, ignore_errors=True)
         part.mkdir()
         with tarfile.open(tmp, "r:bz2") as t:
+            part_root = part.resolve()
             for m in (
                 t.getmembers()
             ):  # only plain files and folders that stay inside the unpacking folder
@@ -184,6 +235,9 @@ def _fetch(lang: str) -> None:
                     and not m.name.startswith(("/", ".."))
                     and ".." not in m.name.split("/")
                 ):
+                    dest = (part_root / m.name).resolve()
+                    if not dest.is_relative_to(part_root):
+                        raise ValueError("Archive member escapes the unpacking folder.")
                     t.extract(m, part)
         got = part / name
         if not got.is_dir():

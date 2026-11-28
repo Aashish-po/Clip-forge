@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import json
+import logging
 import os
 import re
 import shutil
@@ -55,6 +56,8 @@ from . import (
 )
 from . import tools as _tools  # noqa: E402
 
+logger = logging.getLogger(__name__)
+
 
 def _quiet(fn: Callable[[], Any]) -> None:
     try:
@@ -73,11 +76,13 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         config.env("CLIPGRID_REQUEST_THREADS", "64")
     )
     db.init()
-    for f in (config.TMP_DIR / "uploads").glob("*"):
-        try:
-            f.unlink()
-        except OSError:
-            pass
+    uploads_dir = config.TMP_DIR / "uploads"
+    if uploads_dir.is_dir():
+        for f in uploads_dir.glob("*"):
+            try:
+                f.unlink()
+            except OSError:
+                pass
     render.install_fonts()
     if _tools.missing():
         print("\n  " + _tools.HELP + "\n", flush=True)
@@ -141,6 +146,7 @@ PAGES = {
     "/acceptable-use": "legal.html",
 }
 VIDEO_TYPES = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".ts", ".flv"}
+VIDEO_EXT_MAP: dict[str, str] = {ext: ext for ext in VIDEO_TYPES}
 ASSET_MEDIA_TYPES = {
     ".js": "text/javascript",
     ".mjs": "text/javascript",
@@ -163,6 +169,23 @@ CSP = (
 )
 
 BOOT = f"{int(time.time()) % 100000:x}"
+
+_UPID_RE = re.compile(r"^[0-9a-f]{24}$")
+_SAFE_FILENAME_RE = re.compile(r"^[\w.\-]{1,200}$")
+
+
+def _safe_video_name_and_ext(raw_name: str | None) -> tuple[str, str]:
+    bounded = Path((raw_name or "video.mp4")[:256]).name[:120]
+    cleaned = re.sub(r"[^\w.\- ]", "_", bounded).strip() or "video.mp4"
+    ext = VIDEO_EXT_MAP.get(Path(cleaned).suffix.lower())
+    if not ext:
+        raise HTTPException(400, "Upload a video file (mp4, mov, mkv or webm).")
+    return cleaned, ext
+
+
+def _is_youtube_cookie_domain(raw_domain: str) -> bool:
+    host = raw_domain.strip().lstrip(".").split(":", 1)[0].lower()
+    return host == "youtube.com" or host.endswith(".youtube.com")
 
 
 # ================================================================ the gate: who is asking
@@ -316,11 +339,6 @@ class Gate:
 
         token = ctx._uid.set(user.id if user else None)
         try:
-            if user and path == "/api/sync" and method == "GET":
-                quick = _sync_unchanged(req.query_params.get("v", ""))
-                if quick is not None:
-                    await JSONResponse(quick)(scope, receive, send_with_headers)
-                    return
             await self.inner(scope, receive, send_with_headers)
         except Exception:
             try:
@@ -351,7 +369,13 @@ def _ip(request: Request) -> str:
     peer = direct
     fwd = ",".join(request.headers.getlist("x-forwarded-for"))
     if _trust_proxy() and fwd and _from_proxy(direct):
-        peer = _valid_ip(fwd.rsplit(",", 1)[-1].strip()) or direct
+        for candidate in reversed(fwd.split(",")):
+            ip_str = _valid_ip(candidate.strip())
+            if ip_str and not _from_proxy(ip_str):
+                peer = ip_str
+                break
+        else:
+            peer = _valid_ip(fwd.rsplit(",", 1)[-1].strip()) or direct
     named = config.env("CLIPGRID_CLIENT_IP_HEADER")
     if named and request.headers.get(named) and _from_cdn(peer):
         return _valid_ip(request.headers[named].split(",")[0].strip()[:64]) or peer
@@ -432,8 +456,8 @@ def _host_ok(host: str) -> bool:
         name = host[1:end] if end > 0 else host.lstrip("[")
     else:
         name = host.split(":")[0]
-    pub_host = urlparse(config.PUBLIC_URL).netloc.split(":")[0].rstrip("]").lstrip("[")
-    if name == pub_host:
+    pub_host = (urlparse(config.PUBLIC_URL).hostname or "").lower()
+    if pub_host and name == pub_host:
         return True
     if name in ("localhost", "127.0.0.1", "::1"):
         return True
@@ -493,8 +517,9 @@ def _check_etag(request: Request, etag: str) -> Response | None:
 
 
 def _page(name: str, shared: bool = False) -> FileResponse:
-    path = ui / name
-    if not path.is_file():
+    ui_root = ui.resolve()
+    path = (ui_root / name).resolve()
+    if not path.is_relative_to(ui_root) or not path.is_file():
         raise HTTPException(
             404, "Frontend bundle not found. Run `npm run build` in ui/."
         )
@@ -507,8 +532,9 @@ def _page(name: str, shared: bool = False) -> FileResponse:
 
 def _spa_fallback(request: Request, shared: bool = False) -> Response:
     """Serve index.html for client-side SPA routes with ETag caching support."""
-    path = ui / "index.html"
-    if not path.is_file():
+    ui_root = ui.resolve()
+    path = (ui_root / "index.html").resolve()
+    if not path.is_relative_to(ui_root) or not path.is_file():
         raise HTTPException(
             404, "index.html not found in ui/dist. Run `npm run build` in ui/."
         )
@@ -649,19 +675,21 @@ def healthz() -> dict[str, Any]:
 
 @fastapi_app.get("/brand/{name}")
 def brand(request: Request, name: str) -> Response:
+    brand_dir = (ui / "brand").resolve()
+    candidate = (brand_dir / name).resolve()
     if (
         not re.fullmatch(r"[\w.\-]+\.(svg|png|ico|webp|jpg|jpeg|mp4)", name)
-        or not (ui / "brand" / name).is_file()
+        or not candidate.is_relative_to(brand_dir)
+        or not candidate.is_file()
     ):
         return Response(status_code=404, headers={"Cache-Control": "private, no-store"})
-    path = ui / "brand" / name
-    etag = _etag_for(path)
+    etag = _etag_for(candidate)
     if (resp := _check_etag(request, etag)) is not None:
         return resp
     headers = {"Cache-Control": "public, max-age=604800, stale-while-revalidate=86400"}
     if etag:
         headers["ETag"] = etag
-    return FileResponse(path, headers=headers)
+    return FileResponse(candidate, headers=headers)
 
 
 @fastapi_app.get("/assets/{name}")
@@ -673,7 +701,7 @@ def asset(request: Request, name: str) -> Response:
             r"[\w.\-]+\.(js|mjs|css|svg|png|jpg|jpeg|webp|ico|woff2|woff|json)",
             name,
         )
-        or asset_dir not in candidate.parents
+        or not candidate.is_relative_to(asset_dir)
         or not candidate.is_file()
     ):
         return Response(status_code=404, headers={"Cache-Control": "private, no-store"})
@@ -794,7 +822,7 @@ def github_callback(
         return resp
     except auth.AuthError as e:
         return RedirectResponse(
-            "/app?oauth_error=github=" + quote(str(e)), status_code=303
+            "/app?" + urlencode({"oauth_error": f"github: {e}"}), status_code=303
         )
     except Exception:
         return RedirectResponse("/app?oauth_error=github", 303)
@@ -847,7 +875,7 @@ def apple_callback(
         return resp
     except auth.AuthError as e:
         return RedirectResponse(
-            "/app?oauth_error=apple=" + quote(str(e)), status_code=303
+            "/app?" + urlencode({"oauth_error": f"apple: {e}"}), status_code=303
         )
     except Exception:
         return RedirectResponse("/app?oauth_error=apple", 303)
@@ -883,9 +911,11 @@ def reset_password(request: Request, body: dict[str, Any] = Body(...)) -> Respon
 def login(request: Request, body: dict[str, Any] = Body(...)) -> Response:
     if not config.ACCOUNTS:
         raise HTTPException(404, "Sign-in is not available.")
-    email = str(body.get("email", ""))
+    email = str(body.get("email", "")).strip().lower()
     try:
         auth.throttle("login-ip:" + _ip(request), 9, 600)
+        if email:
+            auth.throttle("login-email:" + email[:254], 12, 600)
         user = auth.login(email, str(body.get("password", "")))
     except auth.AuthError as e:
         raise HTTPException(400, str(e)) from e
@@ -990,7 +1020,7 @@ def _job_slots() -> None:
 
 _create_lock = threading.Lock()
 _lookups = threading.BoundedSemaphore(8)
-_disk: dict[str, Any] = {}
+_disk: dict[str, tuple[float, int]] = {}
 
 
 def _quota() -> None:
@@ -999,16 +1029,27 @@ def _quota() -> None:
 
         raise HTTPException(507, storage.full_message())
     uid = ctx.uid()
+    now = time.time()
     got = _disk.get(uid)
-    if not got or time.time() - got[0] > 60:
+    if not got or now - got[0] > 60:
         total = 0
-        for root, _dirs, files in os.walk(config.user_dir(uid)):
+        root_dir = Path(config.user_dir(uid)).resolve()
+        for root, _dirs, files in os.walk(root_dir):
+            root_path = Path(root).resolve()
+            if not root_path.is_relative_to(root_dir):
+                continue
             for f in files:
-                try:
-                    total += os.path.getsize(os.path.join(root, f))
-                except OSError:
-                    pass
-        got = _disk[uid] = (time.time(), total)
+                fp = (root_path / f).resolve()
+                if fp.is_relative_to(root_path):
+                    try:
+                        total += fp.stat().st_size
+                    except OSError:
+                        pass
+        if len(_disk) >= 1024:
+            expired = [k for k, (ts, _) in _disk.items() if now - ts > 300]
+            for k in expired[:512]:
+                _disk.pop(k, None)
+        got = _disk[uid] = (now, total)
     if got[1] > config.MAX_USER_GB * 1e9:
         raise HTTPException(
             507, "Your storage is full. Delete some older videos to make room."
@@ -1262,10 +1303,7 @@ def create_from_file(
     _need_verified()
     _quota()
     _job_slots()
-    name = re.sub(r"[^\w.\- ]", "_", Path(file.filename or "video.mp4").name)[:120]
-    ext = Path(name).suffix.lower()
-    if ext not in VIDEO_TYPES:
-        raise HTTPException(400, "Upload a video file (mp4, mov, mkv or webm).")
+    name, ext = _safe_video_name_and_ext(file.filename)
     if creator and not creators.get(creator):
         raise HTTPException(404, "No such creator")
     try:
@@ -1273,9 +1311,11 @@ def create_from_file(
         opts = opts if isinstance(opts, dict) else {}
     except ValueError:
         opts = {}
-    updir = config.TMP_DIR / "uploads"
-    updir.mkdir(exist_ok=True)
-    tmp = updir / f"{os.urandom(8).hex()}{ext}"
+    updir = (config.TMP_DIR / "uploads").resolve()
+    updir.mkdir(parents=True, exist_ok=True)
+    tmp = (updir / f"{os.urandom(8).hex()}{ext}").resolve()
+    if not tmp.is_relative_to(updir):
+        raise HTTPException(400, "Invalid upload path.")
     limit, size = config.MAX_UPLOAD_MB * 1024 * 1024, 0
     try:
         with tmp.open("wb") as f:
@@ -1296,8 +1336,11 @@ def create_from_file(
         except (ValueError, TypeError) as e:
             raise HTTPException(400, "Those options aren't valid.") from e
         _disk.pop(ctx.uid(), None)
-        dest = jobs.job_dir(job["id"]) / ("source" + ext)
-        shutil.move(str(tmp), dest)
+        job_root = Path(jobs.job_dir(job["id"])).resolve()
+        dest = (job_root / f"source{ext}").resolve()
+        if not dest.is_relative_to(job_root):
+            raise HTTPException(400, "Invalid destination path.")
+        shutil.move(str(tmp), str(dest))
     finally:
         tmp.unlink(missing_ok=True)
     job["source"]["path"] = str(dest)
@@ -1314,17 +1357,30 @@ _UP_ROOT: Path | None = None
 def _up_root() -> Path:
     global _UP_ROOT
     if _UP_ROOT is None:
-        _UP_ROOT = config.TMP_DIR / "uploads"
+        _UP_ROOT = (config.TMP_DIR / "uploads").resolve()
         _UP_ROOT.mkdir(parents=True, exist_ok=True)
     return _UP_ROOT
 
 
+def _up_dir(upid: str) -> Path | None:
+    if not _UPID_RE.fullmatch(upid):
+        return None
+    root = _up_root().resolve()
+    candidate = (root / f"up-{upid}").resolve()
+    if candidate.parent != root:
+        return None
+    return candidate
+
+
 def _up_get(upid: str) -> dict[str, Any] | None:
-    d = _up_root() / f"up-{upid}"
-    if not d.is_dir():
+    d = _up_dir(upid)
+    if not d or not d.is_dir():
+        return None
+    meta_file = (d / "meta.json").resolve()
+    if not meta_file.is_relative_to(d) or not meta_file.is_file():
         return None
     try:
-        loaded = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+        loaded = json.loads(meta_file.read_text(encoding="utf-8"))
         return loaded if isinstance(loaded, dict) else None
     except (OSError, ValueError):
         return None
@@ -1333,9 +1389,16 @@ def _up_get(upid: str) -> dict[str, Any] | None:
 def _up_sweep() -> None:
     now = time.time()
     uid = ctx.uid()
-    for d in _up_root().glob("up-*"):
+    root = _up_root().resolve()
+    for entry in root.glob("up-*"):
+        d = entry.resolve()
+        if not d.is_relative_to(root) or not d.is_dir():
+            continue
         try:
-            m = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+            meta_file = (d / "meta.json").resolve()
+            if not meta_file.is_relative_to(d) or not meta_file.is_file():
+                continue
+            m = json.loads(meta_file.read_text(encoding="utf-8"))
             if m.get("user") != uid:
                 continue
             mtime = d.stat().st_mtime
@@ -1354,12 +1417,7 @@ def upload_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         auth.throttle("upstart:" + ctx.uid(), 30, 600)
     except auth.AuthError as e:
         raise HTTPException(429, "Too many upload starts. Wait a moment.") from e
-    name = re.sub(r"[^\w.\- ]", "_", Path(str(body.get("name") or "video.mp4")).name)[
-        :120
-    ]
-    ext = Path(name).suffix.lower()
-    if ext not in VIDEO_TYPES:
-        raise HTTPException(400, "Upload a video file (mp4, mov, mkv or webm).")
+    name, ext = _safe_video_name_and_ext(str(body.get("name") or "video.mp4"))
     size = body.get("size")
     if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
         raise HTTPException(400, "Bad file size.")
@@ -1377,12 +1435,18 @@ def upload_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         raise HTTPException(400, "Those options aren't valid.") from e
     _up_sweep()
     mine = 0
-    for d in _up_root().glob("up-*"):
+    root = _up_root().resolve()
+    for entry in root.glob("up-*"):
+        d_item = entry.resolve()
+        if not d_item.is_relative_to(root):
+            continue
         try:
-            mine += (
-                json.loads((d / "meta.json").read_text(encoding="utf-8")).get("user")
-                == ctx.uid()
-            )
+            meta_file = (d_item / "meta.json").resolve()
+            if meta_file.is_relative_to(d_item) and meta_file.is_file():
+                mine += (
+                    json.loads(meta_file.read_text(encoding="utf-8")).get("user")
+                    == ctx.uid()
+                )
         except (OSError, ValueError):
             pass
     if mine >= config.MAX_ACTIVE_JOBS_PER_USER:
@@ -1391,7 +1455,9 @@ def upload_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         )
     part = config.UPLOAD_PART_MB * 1024 * 1024
     upid = os.urandom(12).hex()
-    d = _up_root() / f"up-{upid}"
+    d = _up_dir(upid)
+    if not d:
+        raise HTTPException(500, "Could not initialize upload.")
     d.mkdir()
     meta = {
         "user": ctx.uid(),
@@ -1410,8 +1476,9 @@ def upload_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 @fastapi_app.put("/api/upload/{upid}/{n}")
 async def upload_part(request: Request, upid: str, n: int) -> dict[str, Any]:
+    d = _up_dir(upid)
     meta = _up_get(upid)
-    if not meta:
+    if not d or not meta:
         raise HTTPException(404, "No such upload.")
     if meta["user"] != ctx.uid():
         raise HTTPException(404, "No such upload.")
@@ -1422,8 +1489,10 @@ async def upload_part(request: Request, upid: str, n: int) -> dict[str, Any]:
         if n < meta["parts"] - 1
         else meta["size"] - meta["part"] * (meta["parts"] - 1)
     )
-    d = _up_root() / f"up-{upid}"
-    tmp = d / f"{n:05d}.{os.urandom(4).hex()}.tmp"
+    tmp = (d / f"{n:05d}.{os.urandom(4).hex()}.tmp").resolve()
+    final_part = (d / f"{n:05d}.part").resolve()
+    if not tmp.is_relative_to(d) or not final_part.is_relative_to(d):
+        raise HTTPException(400, "Invalid piece path.")
     got = 0
     try:
         with tmp.open("wb") as f:
@@ -1434,7 +1503,7 @@ async def upload_part(request: Request, upid: str, n: int) -> dict[str, Any]:
                 f.write(chunk)
         if got != want:
             raise HTTPException(400, "That piece is the wrong size.")
-        tmp.replace(d / f"{n:05d}.part")
+        tmp.replace(final_part)
     finally:
         tmp.unlink(missing_ok=True)
     return {"ok": True, "n": n}
@@ -1442,50 +1511,64 @@ async def upload_part(request: Request, upid: str, n: int) -> dict[str, Any]:
 
 @fastapi_app.post("/api/upload/{upid}/finish")
 def upload_finish(upid: str) -> Any:
+    d = _up_dir(upid)
     meta = _up_get(upid)
-    if not meta:
+    if not d or not meta:
         raise HTTPException(404, "No such upload.")
     if meta["user"] != ctx.uid():
         raise HTTPException(404, "No such upload.")
+    safe_ext = VIDEO_EXT_MAP.get(str(meta.get("ext") or "").lower())
+    if not safe_ext:
+        raise HTTPException(400, "Invalid upload format.")
     _need_verified()
     _quota()
-    d = _up_root() / f"up-{upid}"
     try:
         _create_lock.acquire()
-        if not (d / "meta.json").is_file():
+        meta_file = (d / "meta.json").resolve()
+        if not meta_file.is_relative_to(d) or not meta_file.is_file():
             raise HTTPException(404, "This upload is gone.")
-        parts = []
-        for n in range(meta["parts"]):
-            p = d / f"{n:05d}.part"
-            if not p.is_file():
+        parts: list[Path] = []
+        for idx in range(int(meta["parts"])):
+            p = (d / f"{idx:05d}.part").resolve()
+            if not p.is_relative_to(d) or not p.is_file():
                 raise HTTPException(409, "A piece is missing.")
             parts.append(p)
-        updir = config.TMP_DIR / "uploads"
-        updir.mkdir(exist_ok=True)
-        tmp = updir / f"{os.urandom(8).hex()}{meta['ext']}"
-        with tmp.open("wb") as out:
-            for p in parts:
-                out.write(p.read_bytes())
-                p.unlink(missing_ok=True)
-        shutil.rmtree(d, ignore_errors=True)
-        name = meta["name"]
-        opts = meta.get("options") or {}
-        job = jobs.create(
-            {"type": "file", "path": str(tmp), "name": name},
-            opts,
-            enqueue=False,
-            creator=meta.get("creator") or None,
-        )
-        _disk.pop(ctx.uid(), None)
-        dest = jobs.job_dir(job["id"]) / ("source" + meta["ext"])
-        shutil.move(str(tmp), dest)
+        updir = (config.TMP_DIR / "uploads").resolve()
+        updir.mkdir(parents=True, exist_ok=True)
+        tmp = (updir / f"{os.urandom(8).hex()}{safe_ext}").resolve()
+        if not tmp.is_relative_to(updir):
+            raise HTTPException(400, "Invalid upload path.")
+        try:
+            with tmp.open("wb") as out:
+                for p in parts:
+                    with p.open("rb") as part_in:
+                        shutil.copyfileobj(part_in, out, length=1024 * 1024)
+                    p.unlink(missing_ok=True)
+            shutil.rmtree(d, ignore_errors=True)
+            name, _ = _safe_video_name_and_ext(str(meta.get("name") or "video.mp4"))
+            opts = meta.get("options") or {}
+            job = jobs.create(
+                {"type": "file", "path": str(tmp), "name": name},
+                opts,
+                enqueue=False,
+                creator=meta.get("creator") or None,
+            )
+            _disk.pop(ctx.uid(), None)
+            job_root = Path(jobs.job_dir(job["id"])).resolve()
+            dest = (job_root / f"source{safe_ext}").resolve()
+            if not dest.is_relative_to(job_root):
+                raise HTTPException(400, "Invalid destination path.")
+            shutil.move(str(tmp), str(dest))
+        finally:
+            tmp.unlink(missing_ok=True)
         job["source"]["path"] = str(dest)
         jobs.enqueue(job)
         return jobs.public(job)
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(400, "Couldn't finish the upload: " + str(e)) from None
+    except Exception:
+        logger.exception("Failed to finish chunked upload %s", upid)
+        raise HTTPException(400, "Couldn't finish the upload.") from None
     finally:
         with contextlib.suppress(RuntimeError):
             _create_lock.release()
@@ -1493,12 +1576,13 @@ def upload_finish(upid: str) -> Any:
 
 @fastapi_app.delete("/api/upload/{upid}")
 def upload_cancel(upid: str) -> dict[str, Any]:
+    d = _up_dir(upid)
     meta = _up_get(upid)
-    if not meta:
+    if not d or not meta:
         raise HTTPException(404, "No such upload.")
     if meta["user"] != ctx.uid():
         raise HTTPException(404, "No such upload.")
-    shutil.rmtree(_up_root() / f"up-{upid}", ignore_errors=True)
+    shutil.rmtree(d, ignore_errors=True)
     return {"ok": True}
 
 
@@ -1581,7 +1665,8 @@ def yt_cookies_put(
     request: Request, body: dict[str, Any] = Body(...)
 ) -> dict[str, Any]:
     _admin(request)
-    f, text = config.YT_COOKIES, str(body.get("text") or "")
+    f = config.YT_COOKIES.resolve()
+    text = str(body.get("text") or "")
     if body.get("remove"):
         f.unlink(missing_ok=True)
     else:
@@ -1591,7 +1676,7 @@ def yt_cookies_put(
             if line.strip() and not line.startswith("# ")
         ]
         if len(text) > 1_000_000 or not any(
-            len(r) == 7 and "youtube.com" in r[0] for r in rows
+            len(r) == 7 and _is_youtube_cookie_domain(r[0]) for r in rows
         ):
             raise HTTPException(
                 400,
@@ -1603,6 +1688,7 @@ def yt_cookies_put(
             if text.startswith("# Netscape")
             else "# Netscape HTTP Cookie File\n" + text
         )
+        f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(text, encoding="utf-8")
         with contextlib.suppress(OSError):
             f.chmod(0o600)
@@ -1740,22 +1826,24 @@ def test_ai(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 @fastapi_app.get("/media/{job_id}/{filename}")
 def serve_media(job_id: str, filename: str, download: str = "") -> FileResponse:
-    if not filename or Path(filename).name != filename or filename in (".", ".."):
+    if not _SAFE_FILENAME_RE.fullmatch(filename) or filename in (".", ".."):
         raise HTTPException(400, "Invalid filename")
     job = _job_or_404(job_id)
     clip = next((c for c in job["clips"] if c.get("file") == filename), None)
     if not clip:
         raise HTTPException(404, "No such clip")
     base_dir = Path(job["dir"]).resolve()
+    clips_dir = (base_dir / "clips").resolve()
     candidates = [
         (base_dir / filename).resolve(),
-        (base_dir / "clips" / filename).resolve(),
+        (clips_dir / filename).resolve(),
     ]
     resolved = next(
         (
             p
             for p in candidates
-            if p.is_file() and (p == base_dir or base_dir in p.parents)
+            if p.is_file()
+            and (p.is_relative_to(base_dir) or p.is_relative_to(clips_dir))
         ),
         None,
     )
@@ -1765,7 +1853,7 @@ def serve_media(job_id: str, filename: str, download: str = "") -> FileResponse:
         title = clip.get("title") or clip.get("id") or filename
         ext = resolved.suffix or ".mp4"
         dl_name = f"{title}{ext}" if not title.endswith(ext) else title
-        dl_name = re.sub(r"[^\w\s.\-]", "", dl_name)[:200]
+        dl_name = re.sub(r"[^\w\s.\-]", "", dl_name[:200])[:200]
         return FileResponse(resolved, filename=dl_name, media_type="video/mp4")
     return FileResponse(resolved, media_type="video/mp4")
 
@@ -1846,10 +1934,15 @@ def public_clip(token: str) -> FileResponse:
     if not got:
         raise HTTPException(404)
     uid, job_id, name = got
+    if not _SAFE_FILENAME_RE.fullmatch(name) or name in (".", ".."):
+        raise HTTPException(400, "Invalid filename")
     with ctx.as_user(uid):
         job = jobs.get(job_id) if re.fullmatch(r"[\w\-]{8,60}", job_id) else None
-        f = Path(job["dir"]) / "clips" / name if job else None
-    if not f or not f.is_file():
+        if not job:
+            raise HTTPException(404)
+        clips_dir = (Path(job["dir"]) / "clips").resolve()
+        f = (clips_dir / name).resolve()
+    if not f.is_relative_to(clips_dir) or not f.is_file():
         raise HTTPException(404)
     return FileResponse(
         f, media_type="video/mp4", headers={"Cache-Control": "private, no-store"}
@@ -2098,8 +2191,9 @@ def clip_write(job_id: str, clip_id: str) -> dict[str, Any]:
     if not clip:
         raise HTTPException(404, "No such clip")
 
-    words_path = Path(job["dir"]) / "words.json"
-    if not words_path.exists():
+    job_root = Path(job["dir"]).resolve()
+    words_path = (job_root / "words.json").resolve()
+    if not words_path.is_relative_to(job_root) or not words_path.is_file():
         raise HTTPException(503, "Transcript not available")
     words = json.loads(words_path.read_text(encoding="utf-8"))
 

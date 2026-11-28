@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app.server as srv
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    ui_dist = tmp_path / "ui" / "dist"
+    (ui_dist / "brand").mkdir(parents=True)
+    (ui_dist / "assets").mkdir(parents=True)
+    (ui_dist / "index.html").write_text("<html>ok</html>", encoding="utf-8")
+    (ui_dist / "brand" / "logo.svg").write_text("<svg></svg>", encoding="utf-8")
+    (ui_dist / "assets" / "app.js").write_text("console.log('ok');", encoding="utf-8")
+
+    job_dir = tmp_path / "jobs" / "job_12345678"
+    (job_dir / "clips").mkdir(parents=True)
+    clip_file = job_dir / "clips" / "clip1.mp4"
+    clip_file.write_bytes(b"fake-mp4-data")
+
+    monkeypatch.setattr(srv, "ui", ui_dist)
+    monkeypatch.setattr(srv.config, "TMP_DIR", tmp_path / "tmp")
+    monkeypatch.setattr(srv.config, "YT_COOKIES", tmp_path / "cookies.txt")
+    monkeypatch.setattr(srv.config, "ACCOUNTS", False)
+    monkeypatch.setattr(srv.config, "MAX_UPLOAD_MB", 1)
+    monkeypatch.setattr(srv.config, "MAX_ACTIVE_JOBS_PER_USER", 4)
+    monkeypatch.setattr(srv.config, "PUBLIC_URL", "http://testserver")
+
+    admin_user = SimpleNamespace(
+        id="usr_admin_1", email="admin@example.com", is_admin=True, disabled=False
+    )
+    monkeypatch.setattr(srv.auth, "local_user", lambda: admin_user)
+    monkeypatch.setattr(srv.auth, "is_verified", lambda _uid: True)
+    monkeypatch.setattr(srv.auth, "throttle", lambda *a, **kw: None)
+
+    fake_job = {
+        "id": "job_12345678",
+        "dir": str(job_dir),
+        "clips": [{"id": "c1", "file": "clip1.mp4", "title": "Sample Clip"}],
+        "source": {},
+    }
+    monkeypatch.setattr(
+        srv.jobs, "get", lambda jid: fake_job if jid == "job_12345678" else None
+    )
+    monkeypatch.setattr(srv.jobs, "job_dir", lambda jid: job_dir)
+    monkeypatch.setattr(srv.jobs, "busy_count", lambda: 0)
+    monkeypatch.setattr(
+        srv.jobs,
+        "create",
+        lambda src, opts, enqueue=True, creator=None: {
+            "id": "job_12345678",
+            "dir": str(job_dir),
+            "clips": [],
+            "source": dict(src),
+        },
+    )
+    monkeypatch.setattr(srv.jobs, "enqueue", lambda job: job)
+    monkeypatch.setattr(srv.jobs, "public", lambda job: {"id": job["id"]})
+    monkeypatch.setattr(
+        srv.creators, "get", lambda cid: {"id": cid} if cid == "cr_1" else None
+    )
+    monkeypatch.setattr(srv.media, "_yt_refused_until", 0.0)
+
+    # Prevent background threads/DB init during lifespan in unit tests
+    monkeypatch.setattr(srv.db, "init", lambda: None)
+    monkeypatch.setattr(srv.render, "install_fonts", lambda: None)
+    monkeypatch.setattr(srv.jobs, "start", lambda: None)
+    monkeypatch.setattr(srv.live, "start", lambda: None)
+    monkeypatch.setattr(srv.posting, "start", lambda: None)
+
+    with TestClient(srv.app, base_url="http://testserver") as c:
+        yield c
+
+
+# ------------------------------------------------------------------ path traversal
+
+
+def test_brand_serves_valid_asset_and_blocks_traversal(client: TestClient):
+    ok = client.get("/brand/logo.svg")
+    assert ok.status_code == 200
+
+    blocked = client.get("/brand/..%2Fassets%2Fapp.js")
+    assert blocked.status_code in (400, 404)
+
+
+def test_media_blocks_dot_dot_and_serves_valid_clip(client: TestClient):
+    ok = client.get("/media/job_12345678/clip1.mp4")
+    assert ok.status_code == 200
+
+    bad = client.get("/media/job_12345678/..%2F..%2Fetc%2Fpasswd")
+    assert bad.status_code in (400, 404)
+
+
+def test_chunked_upload_rejects_invalid_upid(client: TestClient):
+    bad_upid = "../../etc"
+    res = client.put(f"/api/upload/{bad_upid}/0", content=b"abc")
+    assert res.status_code in (400, 404)
+
+
+# ------------------------------------------------------------------ upload limits & extensions
+
+
+def test_upload_rejects_disallowed_extension(client: TestClient):
+    res = client.post(
+        "/api/upload",
+        files={"file": ("payload.exe", b"MZ\x90\x00", "application/octet-stream")},
+        headers={"Origin": "http://testserver"},
+    )
+    assert res.status_code == 400
+
+
+def test_upload_rejects_oversized_file(client: TestClient):
+    oversized = b"x" * (2 * 1024 * 1024)  # Exceeds MAX_UPLOAD_MB = 1
+    res = client.post(
+        "/api/upload",
+        files={"file": ("clip.mp4", oversized, "video/mp4")},
+        headers={"Origin": "http://testserver"},
+    )
+    assert res.status_code in (400, 413)
+
+
+def test_upload_accepts_valid_mp4(client: TestClient):
+    res = client.post(
+        "/api/upload",
+        files={"file": ("my video.mp4", b"0000ftypmp42", "video/mp4")},
+        headers={"Origin": "http://testserver"},
+    )
+    assert res.status_code == 200
+    assert res.json()["id"] == "job_12345678"
+
+
+# ------------------------------------------------------------------ cookie domain checks
+
+
+def test_youtube_cookie_domain_validation():
+    assert srv._is_youtube_cookie_domain(".youtube.com") is True
+    assert srv._is_youtube_cookie_domain("www.youtube.com") is True
+    assert srv._is_youtube_cookie_domain("notyoutube.com") is False
+    assert srv._is_youtube_cookie_domain("youtube.com.evil.example") is False
+
+
+def test_yt_cookies_put_rejects_lookalike_domain(client: TestClient):
+    bad_cookie = (
+        "# Netscape HTTP Cookie File\n.notyoutube.com\tTRUE\t/\tFALSE\t0\tSID\tval\n"
+    )
+    res = client.put(
+        "/api/youtube-cookies",
+        json={"text": bad_cookie},
+        headers={"Origin": "http://testserver"},
+    )
+    assert res.status_code == 400
+
+
+# ------------------------------------------------------------------ Gate middleware
+
+
+def test_gate_blocks_cross_origin_post_and_bad_host(client: TestClient):
+    cross_site = client.post(
+        "/api/creators",
+        json={"name": "Creator A"},
+        headers={"Origin": "http://evil.example"},
+    )
+    assert cross_site.status_code == 403
+
+    bad_host = client.get("/healthz", headers={"Host": "evil.example"})
+    assert bad_host.status_code == 403
+
+
+def test_gate_enforces_auth_when_accounts_enabled(client: TestClient, monkeypatch):
+    monkeypatch.setattr(srv.config, "ACCOUNTS", True)
+    monkeypatch.setattr(srv.auth, "user_for", lambda cookie, fresh=False: None)
+
+    unauth_api = client.get("/api/jobs")
+    assert unauth_api.status_code == 401
+
+    unauth_app = client.get("/app", follow_redirects=False)
+    assert unauth_app.status_code == 303
+    assert unauth_app.headers["location"] == "/login"

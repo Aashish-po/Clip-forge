@@ -6,6 +6,8 @@ It can be moved (to a bigger drive, for instance) from Settings, Storage: the ch
 and the next time ClipGrid starts it moves what is there and carries on from the new place (see config.py; nothing
 is moved while ClipGrid is running, when files are open)."""
 
+from __future__ import annotations
+
 import json
 import os
 import subprocess
@@ -17,6 +19,28 @@ from typing import Any, cast
 from . import config, load
 
 _used: dict[str, Any] = {"at": 0.0, "bytes": 0}
+
+
+def _resolve_within(root: Path, rel_or_name: str | Path) -> Path:
+    """Resolve a path and verify it stays strictly inside `root`."""
+    base = root.resolve()
+    target = (base / rel_or_name).resolve()
+    if not target.is_relative_to(base):
+        raise ValueError("Path escapes allowed storage root.")
+    return target
+
+
+def _validate_target_dir(raw_path: str, allowed_roots: list[Path] | None = None) -> Path:
+    """Normalize a user/admin storage destination and optionally enforce allowed parent roots."""
+    cleaned = str(raw_path or "").strip()
+    if not cleaned:
+        raise ValueError("Storage path cannot be empty.")
+    resolved = Path(cleaned).expanduser().resolve()
+    if allowed_roots:
+        bases = [r.resolve() for r in allowed_roots]
+        if not any(resolved == b or resolved.is_relative_to(b) for b in bases):
+            raise ValueError("Storage path is outside permitted directories.")
+    return resolved
 
 
 def _size(folder: Path) -> int:
@@ -38,7 +62,7 @@ def used_bytes() -> int:
 
 
 def drive_of(path: Path) -> str:
-    p = Path(path).resolve()
+    p = Path(path).expanduser().resolve()
     return p.drive or p.anchor or str(p)
 
 
@@ -58,7 +82,8 @@ def full_message() -> str:
 def shutil_free(path: Path) -> float:
     import shutil
 
-    return shutil.disk_usage(path).free / 1e9
+    p = Path(path).expanduser().resolve()
+    return shutil.disk_usage(p).free / 1e9
 
 
 def pending() -> str:
@@ -137,10 +162,10 @@ def change(path: str, move: bool = True) -> dict[str, Any]:
     raw = str(path or "").strip().strip('"')
     if not raw:
         raise ValueError("Choose a folder.")
-    new = Path(os.path.expanduser(raw))
-    if not new.is_absolute():
+    if not Path(raw).expanduser().is_absolute():
         raise ValueError("Give the whole path of the folder, for example D:\\ClipGrid.")
-    new, old = new.resolve(), config.DATA_DIR.resolve()
+    new = _validate_target_dir(raw)
+    new, old = new, config.DATA_DIR.resolve()
     if new == old:
         raise ValueError("That is the folder ClipGrid already uses.")
     if old in new.parents or new in old.parents:
