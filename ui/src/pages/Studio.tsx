@@ -150,7 +150,7 @@ export default function App() {
       {/* Timeline, Transcript & Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left: Timeline */}
-        <div className="lg:col-span-1 bg-[#121916] border border-[#26312D] rounded-lg h-[500px] flex flex-col justify-between overflow-hidden">
+        <div className="lg:col-span-1 bg-[#121916] border border-[#26312D] rounded-lg h-125 flex flex-col justify-between overflow-hidden">
           <div className="flex flex-col min-h-0 flex-1">
             <div className="p-4 border-b border-[#26312D] flex items-center justify-between">
               <span className="text-sm font-medium text-[#EAF0ED]">
@@ -159,7 +159,7 @@ export default function App() {
               <span className="text-xs text-[#8A9A94]">{durationLabel}</span>
             </div>
             <div className="h-44 bg-[#1A2320] relative shrink-0">
-              <div className="h-full w-full bg-gradient-to-b from-[#17C37B]/30 to-transparent" />
+              <div className="h-full w-full bg-linear-to-b from-[#17C37B]/30 to-transparent" />
             </div>
             <div className="p-3 overflow-y-auto space-y-2 flex-1">
               {clips.length === 0 ? (
@@ -199,12 +199,12 @@ export default function App() {
               Transcript
             </span>
             {job?.title && (
-              <span className="text-xs text-[#8A9A94] truncate max-w-[160px]">
+              <span className="text-xs text-[#8A9A94] truncate max-w-40">
                 {job.title}
               </span>
             )}
           </div>
-          <div className="h-[300px] overflow-y-auto p-4 bg-[#1A2320] text-sm text-[#C5D5C8] space-y-2">
+          <div className="h-75 overflow-y-auto p-4 bg-[#1A2320] text-sm text-[#C5D5C8] space-y-2">
             {transcriptLines.map((line, idx) => (
               <div
                 key={`${line.start}-${idx}`}
@@ -225,7 +225,7 @@ export default function App() {
             <span className="text-sm font-medium text-[#EAF0ED]">Preview</span>
             <span className="text-xs text-[#8A9A94]">{aspectRatio}</span>
           </div>
-          <div className="h-[200px] bg-[#1A2320] flex items-center justify-center text-xs text-[#8A9A94]">
+          <div className="h-50 bg-[#1A2320] flex items-center justify-center text-xs text-[#8A9A94]">
             {jobId ? `Job: ${jobId}` : "No video loaded"}
           </div>
           <div className="p-4 space-y-4">
