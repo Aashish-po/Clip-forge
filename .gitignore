@@ -14,6 +14,9 @@ venv/
 env/
 ENV/
 
+# Local Audit Scripts
+scripts/audit.sh
+
 # Local Runtime Data, Media & Databases
 data/
 *.db
