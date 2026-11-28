@@ -1,5 +1,5 @@
 # These are supported funding model platforms
 
 github: [clipgrid-org] # Primary sponsorship via GitHub
-open_collective: clipgrid # For community-driven funds or transparency
+open_collective: clip grid # For community-driven funds or transparency
 custom: ['https://clipgrid.example.com/donate'] # Fallback to a direct payment option
