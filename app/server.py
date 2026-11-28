@@ -1,0 +1,2198 @@
+"""The web server: the front door of Clipforge.
+
+Serves the built frontend and answers page requests. Every request passes through the Gate middleware, which decides
+who is asking, whether they are asking too fast, and how much they may send. That is where sign-in, rate limits and
+the current user meet.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ipaddress
+import json
+import os
+import re
+import shutil
+import threading
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from ipaddress import IPv4Network, IPv6Network
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, urlencode, urlparse
+
+import sqlalchemy as sa
+import uvicorn
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
+
+from . import account, load
+from . import admin as admins
+from . import (
+    accounts,
+    ai,
+    auth,
+    brain,
+    config,
+    creators,
+    ctx,
+    db,
+    jobs,
+    live,
+    media,
+    posting,
+    profiles,
+    render,
+    safe,
+    transcribe,
+    usage,
+)
+from . import tools as _tools  # noqa: E402
+
+
+def _quiet(fn: Callable[[], Any]) -> None:
+    try:
+        fn()
+    except Exception as e:  # noqa: BLE001
+        print(f"  {e}", flush=True)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Initialize thread pool limits, database schema, background workers, and models on startup."""
+    import anyio.to_thread
+
+    # Increase default worker threads so blocking endpoint calls do not starve requests.
+    anyio.to_thread.current_default_thread_limiter().total_tokens = int(
+        config.env("CLIPFORGE_REQUEST_THREADS", "64")
+    )
+    db.init()
+    for f in (config.TMP_DIR / "uploads").glob("*"):
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    render.install_fonts()
+    if _tools.missing():
+        print("\n  " + _tools.HELP + "\n", flush=True)
+    if not transcribe.REMOTE and config.env("CLIPFORGE_FETCH_MODEL", "1") != "0":
+        from . import fetch_model
+
+        threading.Thread(target=lambda: _quiet(fetch_model.ensure), daemon=True).start()
+    jobs.start()
+    live.start()
+    posting.start()
+    from . import updates
+
+    updates.start()
+    yield
+
+
+def _resolve_ui_dir() -> Path:
+    """Resolve the built frontend directory (ui/dist), falling back to ui if unbuilt."""
+    project_root = Path(__file__).resolve().parent.parent
+    dist_dir = project_root / "ui" / "dist"
+    if dist_dir.is_dir():
+        return dist_dir
+    fallback_dir = project_root / "ui"
+    return (
+        fallback_dir if fallback_dir.is_dir() else Path("D:/project/clipforge/ui/dist")
+    )
+
+
+fastapi_app = FastAPI(
+    title="Clipforge",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=_lifespan,
+)
+ui = _resolve_ui_dir()
+OPEN = (
+    "/api/auth/",
+    "/logout",
+    "/pub/",
+    "/api/public",
+    "/api/legal/",
+    "/auth/google/",
+    "/auth/github/",
+    "/auth/apple/",
+    "/auth/verify",
+    "/brand/",
+    "/assets/",
+    "/healthz",
+    "/favicon.ico",
+    "/robots.txt",
+    "/sitemap.xml",
+)
+PAGES = {
+    "/": "landing.html",
+    "/login": "auth.html",
+    "/signup": "auth.html",
+    "/reset": "reset.html",
+    "/privacy": "legal.html",
+    "/terms": "legal.html",
+    "/acceptable-use": "legal.html",
+}
+VIDEO_TYPES = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".ts", ".flv"}
+ASSET_MEDIA_TYPES = {
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".css": "text/css",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".json": "application/json",
+}
+CSP = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; "
+    "frame-src https://player.twitch.tv https://www.youtube-nocookie.com https://player.kick.com; "
+    "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com https://github.com https://appleid.apple.com"
+)
+
+BOOT = f"{int(time.time()) % 100000:x}"
+
+
+# ================================================================ the gate: who is asking
+
+
+class Gate:
+    """Runs before every request: finds the signed-in user, blocks cross-site form posts, caps upload size."""
+
+    def __init__(self, inner_app: Any) -> None:
+        self.inner = inner_app
+
+    async def __call__(
+        self,
+        scope: dict[str, Any],
+        receive: Callable[[], Any],
+        send: Callable[[Any], Any],
+    ) -> None:
+        if scope["type"] != "http":
+            return
+
+        req = Request(scope)
+        path, method = req.url.path, scope["method"]
+
+        # Redirect / to /app when accounts are off (default mode)
+        if not config.ACCOUNTS and path == "/":
+            resp: Response = RedirectResponse("/app", status_code=303)
+            await resp(scope, receive, send)
+            return
+
+        async def deny(status: int, msg: str, redirect: str | None = None) -> None:
+            no_keep = {"Cache-Control": "private, no-store"}
+            denied_resp: Response = (
+                RedirectResponse(redirect, 303, headers=no_keep)
+                if redirect
+                else JSONResponse({"detail": msg}, status, headers=no_keep)
+            )
+            await denied_resp(scope, receive, send)
+
+        if method not in ("GET", "HEAD", "OPTIONS"):
+            if not _from_here(req):
+                await deny(403, "Cross-site requests are not allowed.")
+                return
+            piece = method == "PUT" and path.startswith("/api/upload/")
+            if path == "/api/upload" or piece:
+                limit_mb = (
+                    min(config.MAX_UPLOAD_MB, config.UPLOAD_PART_MB)
+                    if piece
+                    else config.MAX_UPLOAD_MB
+                )
+                cap = (limit_mb + 8) * 1024 * 1024
+            else:
+                cap = 256 * 1024
+            try:
+                if int(req.headers.get("content-length") or 0) > cap:
+                    await deny(
+                        413,
+                        f"That file is too big. The limit is {config.MAX_UPLOAD_MB} MB."
+                        if path == "/api/upload"
+                        else "That request is too large.",
+                    )
+                    return
+            except ValueError:
+                await deny(400, "Bad request.")
+                return
+            seen, inner_receive = 0, receive
+
+            async def http_receive() -> Any:
+                nonlocal seen
+                m = await inner_receive()
+                if m["type"] == "http.request":
+                    seen += len(m.get("body", b""))
+                    if seen > cap:
+                        raise HTTPException(413, "That request is too large.")
+                return m
+
+            receive = http_receive
+
+        is_open = path in PAGES or any(path.startswith(p) for p in OPEN)
+        admin_area = path == "/admin" or path.startswith(("/admin/", "/api/admin/"))
+        host = (req.headers.get("host") or "").lower()
+        if host and not _host_ok(host):
+            await deny(403, "That address is not ours.")
+            return
+        if config.ACCOUNTS:
+            cookie = req.cookies.get(auth.COOKIE, "")
+            user = auth.user_for(cookie, fresh=admin_area) if cookie else None
+        else:
+            user = auth.local_user()
+
+        # Admin area: only admins allowed, same "not found" for everyone else
+        if admin_area:
+            if not user or not user.is_admin:
+                await deny(404, "Not Found")
+                return
+            # Admin mutations must come from our own pages
+            if method not in ("GET", "HEAD", "OPTIONS"):
+                if not _from_here(req, must_say=True):
+                    await deny(403, "Cross-site requests are not allowed.")
+                    return
+
+        # Attach user to request state for route access
+        scope.setdefault("state", {})["user"] = user
+
+        # Set current user in context
+        ctx.set_uid(user.id if user else None)
+
+        if user and not admin_area:
+            # Rate limit for signed-in users (but not for auth endpoints)
+            if not path.startswith("/api/auth/"):
+                from . import auth as _auth
+
+                try:
+                    _auth.throttle(f"gate:user:{user.id}", 60, 60)
+                    _auth.throttle(f"gate:ip:{_ip(req)}", 600, 60)
+                except _auth.AuthError:
+                    await deny(429, "Too many requests. Wait a moment.")
+                    return
+        elif not user and not is_open:
+            if path == "/app" or path.startswith("/app/"):
+                await deny(401, "", redirect="/login")
+                return
+            await deny(401, "Please sign in.")
+            return
+        elif user and path in ("/login", "/signup"):
+            await deny(303, "", redirect="/app")
+            return
+
+        # Security headers on every response
+        async def send_with_headers(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                h = message.setdefault("headers", [])
+                h += [
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"DENY"),
+                    (b"referrer-policy", b"strict-origin-when-cross-origin"),
+                    (b"content-security-policy", CSP.encode()),
+                    (
+                        b"permissions-policy",
+                        b"camera=(), microphone=(), geolocation=()",
+                    ),
+                ]
+                if config.HTTPS:
+                    h.append(
+                        (
+                            b"strict-transport-security",
+                            b"max-age=31536000; includeSubDomains",
+                        )
+                    )
+            await send(message)
+
+        token = ctx._uid.set(user.id if user else None)
+        try:
+            if user and path == "/api/sync" and method == "GET":
+                quick = _sync_unchanged(req.query_params.get("v", ""))
+                if quick is not None:
+                    await JSONResponse(quick)(scope, receive, send_with_headers)
+                    return
+            await self.inner(scope, receive, send_with_headers)
+        except Exception:
+            try:
+                err_resp = JSONResponse(
+                    {"detail": "Internal server error"},
+                    500,
+                    headers={"Cache-Control": "private, no-store"},
+                )
+                await err_resp(scope, receive, send)
+            except Exception:
+                pass
+        finally:
+            ctx._uid.reset(token)
+
+
+def _trust_proxy() -> bool:
+    return (config.env("CLIPFORGE_TRUST_PROXY") or "").strip().lower() not in (
+        "",
+        "0",
+        "false",
+        "no",
+    )
+
+
+def _ip(request: Request) -> str:
+    """Get the visitor's IP address, respecting proxy headers."""
+    direct = request.client.host if request.client else ""
+    peer = direct
+    fwd = ",".join(request.headers.getlist("x-forwarded-for"))
+    if _trust_proxy() and fwd and _from_proxy(direct):
+        peer = _valid_ip(fwd.rsplit(",", 1)[-1].strip()) or direct
+    named = config.env("CLIPFORGE_CLIENT_IP_HEADER")
+    if named and request.headers.get(named) and _from_cdn(peer):
+        return _valid_ip(request.headers[named].split(",")[0].strip()[:64]) or peer
+    return peer
+
+
+_CDN_RANGES: list[IPv4Network | IPv6Network] | None = None
+
+
+def _from_cdn(addr: str) -> bool:
+    global _CDN_RANGES
+    if _CDN_RANGES is None:
+        ranges = config.env("CLIPFORGE_CDN_RANGES") or (
+            "173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 "
+            "190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 "
+            "104.24.0.0/14 172.64.0.0/13 131.0.72.0/22"
+        )
+        _CDN_RANGES = [
+            ipaddress.ip_network(r) for r in ranges.replace(",", " ").split()
+        ]
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    return any(ip in n for n in _CDN_RANGES)
+
+
+_PROXY_CIDRS = (
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "169.254.0.0/16",
+    "::1/128",
+    "fc00::/7",
+    "fe80::/10",
+)
+_PROXY_RANGES: list[IPv4Network | IPv6Network] = [
+    ipaddress.ip_network(r) for r in _PROXY_CIDRS
+]
+
+
+def _valid_ip(text: str) -> str:
+    try:
+        ip = ipaddress.ip_address(text)
+    except ValueError:
+        return ""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return str(ip)
+
+
+def _from_proxy(addr: str) -> bool:
+    clean = _valid_ip(addr)
+    if not clean:
+        return False
+    ip = ipaddress.ip_address(clean)
+    return any(ip in n for n in _PROXY_RANGES)
+
+
+def _from_here(req: Request, must_say: bool = False) -> bool:
+    if (req.headers.get("sec-fetch-site") or "").lower() == "same-origin":
+        return True
+    origin = (req.headers.get("origin") or "").rstrip("/").lower()
+    if not origin:
+        return not must_say
+    return (
+        urlparse(origin).netloc == (req.headers.get("host") or "").lower()
+        or origin == config.PUBLIC_URL.lower()
+    )
+
+
+def _host_ok(host: str) -> bool:
+    """Check if the Host header is acceptable."""
+    if host.startswith("["):
+        end = host.find("]")
+        name = host[1:end] if end > 0 else host.lstrip("[")
+    else:
+        name = host.split(":")[0]
+    pub_host = urlparse(config.PUBLIC_URL).netloc.split(":")[0].rstrip("]").lstrip("[")
+    if name == pub_host:
+        return True
+    if name in ("localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        ip = ipaddress.ip_address(name)
+        return ip.is_private or ip.is_loopback
+    except ValueError:
+        return name in ("localhost", "127.0.0.1", "::1")
+
+
+def _on_this_computer(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    return host in ("127.0.0.1", "::1", "localhost") and not config.env(
+        "CLIPFORGE_TRUST_PROXY"
+    )
+
+
+def _me(request: Request) -> Any:
+    return getattr(request.state, "user", None)
+
+
+def _admin(request: Request) -> Any:
+    u = getattr(request.state, "user", None)
+    if not u or not u.is_admin or getattr(u, "disabled", False):
+        raise HTTPException(404)
+    return u
+
+
+def _need_verified() -> None:
+    if not auth.is_verified(ctx.uid()):
+        raise HTTPException(403, "Confirm your email first.")
+
+
+def _back(**q: Any) -> RedirectResponse:
+    return RedirectResponse("/app/settings/apps?" + urlencode(q), 303)
+
+
+# ================================================================ pages
+
+
+def _etag_for(path: Path) -> str:
+    """Generate an ETag based on file mtime and size."""
+    try:
+        st = path.stat()
+        return f'"{int(st.st_mtime)}-{st.st_size}"'
+    except OSError:
+        return ""
+
+
+def _check_etag(request: Request, etag: str) -> Response | None:
+    """Check If-None-Match header and return 304 response if it matches."""
+    if etag and request.headers.get("if-none-match") == etag:
+        return Response(
+            status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"}
+        )
+    return None
+
+
+def _page(name: str, shared: bool = False) -> FileResponse:
+    path = ui / name
+    if not path.is_file():
+        raise HTTPException(
+            404, "Frontend bundle not found. Run `npm run build` in ui/."
+        )
+    etag = _etag_for(path)
+    headers = {"Cache-Control": ("public" if shared else "private") + ", no-cache"}
+    if etag:
+        headers["ETag"] = etag
+    return FileResponse(path, headers=headers)
+
+
+def _spa_fallback(request: Request, shared: bool = False) -> Response:
+    """Serve index.html for client-side SPA routes with ETag caching support."""
+    path = ui / "index.html"
+    if not path.is_file():
+        raise HTTPException(
+            404, "index.html not found in ui/dist. Run `npm run build` in ui/."
+        )
+    etag = _etag_for(path)
+    if (resp := _check_etag(request, etag)) is not None:
+        return resp
+    return _page("index.html", shared=shared)
+
+
+@fastapi_app.get("/")
+def landing(request: Request) -> Response:
+    if not config.ACCOUNTS:
+        return RedirectResponse("/app", 303)
+    return _spa_fallback(request, shared=True)
+
+
+@fastapi_app.get("/robots.txt")
+def robots() -> Response:
+    return Response(
+        "User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /api/\nDisallow: /auth/\nDisallow: /reset\nDisallow: /media/\n"
+        f"\nSitemap: {config.PUBLIC_URL}/sitemap.xml\n",
+        media_type="text/plain",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@fastapi_app.get("/sitemap.xml")
+def sitemap() -> Response:
+    day = time.strftime("%Y-%m-%d")
+    pages = [
+        ("/", "1.0", "weekly"),
+        ("/signup", "0.8", "monthly"),
+        ("/login", "0.4", "monthly"),
+        ("/terms", "0.3", "yearly"),
+        ("/privacy", "0.3", "yearly"),
+        ("/acceptable-use", "0.2", "yearly"),
+    ]
+    body = "".join(
+        f"<url><loc>{config.PUBLIC_URL}{u}</loc><lastmod>{day}</lastmod><changefreq>{c}</changefreq>"
+        f"<priority>{p}</priority></url>"
+        for u, p, c in pages
+    )
+    return Response(
+        '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        + body
+        + "</urlset>",
+        media_type="application/xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@fastapi_app.get("/login")
+@fastapi_app.get("/signup")
+def auth_page(request: Request) -> Response:
+    if not config.ACCOUNTS:
+        return RedirectResponse("/app", 303)
+    return _spa_fallback(request, shared=True)
+
+
+@fastapi_app.get("/reset")
+def reset_page(request: Request) -> Response:
+    if not config.ACCOUNTS:
+        return RedirectResponse("/app", 303)
+    return _spa_fallback(request, shared=True)
+
+
+@fastapi_app.get("/logout")
+def logout_page(request: Request) -> Response:
+    if not config.ACCOUNTS:
+        return RedirectResponse("/app", status_code=303)
+    return _spa_fallback(request, shared=False)
+
+
+LEGAL = {
+    "privacy": (
+        "Privacy Policy",
+        "How Clipforge collects, uses and protects your data.",
+    ),
+    "terms": ("Terms of Service", "The terms for using Clipforge."),
+    "acceptable-use": ("Acceptable Use Policy", "What you may do with Clipforge."),
+}
+
+
+@fastapi_app.get("/privacy")
+@fastapi_app.get("/terms")
+@fastapi_app.get("/acceptable-use")
+def legal_page(request: Request) -> Response:
+    return _spa_fallback(request, shared=True)
+
+
+@fastapi_app.get("/api/legal/{page}")
+def legal_meta(page: str) -> dict[str, Any]:
+    import html as _h
+
+    if page not in LEGAL:
+        raise HTTPException(404)
+    title, desc = LEGAL[page]
+    contact = config.CONTACT_EMAIL
+    who = (
+        f'<a href="mailto:{_h.escape(contact)}">{_h.escape(contact)}</a>'
+        if contact
+        else "the contact details on our website"
+    )
+    return {
+        "page": page,
+        "title": title,
+        "desc": desc,
+        "contact": who,
+        "site": _h.escape(config.PUBLIC_URL),
+        "name": _h.escape(config.LEGAL_NAME or "Clipforge"),
+        "law": (
+            f"the laws of {_h.escape(config.LEGAL_COUNTRY)}"
+            if config.LEGAL_COUNTRY
+            else "the laws of the country where Clipforge's operator is established"
+        ),
+    }
+
+
+@fastapi_app.get("/app")
+@fastapi_app.get("/app/{rest:path}")
+def app_page(request: Request, rest: str = "") -> Response:
+    return _spa_fallback(request, shared=False)
+
+
+@fastapi_app.get("/admin")
+@fastapi_app.get("/admin/{rest:path}")
+def admin_page(request: Request, rest: str = "") -> Response:
+    _admin(request)
+    return _spa_fallback(request, shared=False)
+
+
+@fastapi_app.get("/healthz")
+def healthz() -> dict[str, Any]:
+    with db.engine.connect() as c:
+        c.execute(sa.text("select 1"))
+    return {"ok": True}
+
+
+@fastapi_app.get("/brand/{name}")
+def brand(request: Request, name: str) -> Response:
+    if (
+        not re.fullmatch(r"[\w.\-]+\.(svg|png|ico|webp|jpg|jpeg|mp4)", name)
+        or not (ui / "brand" / name).is_file()
+    ):
+        return Response(status_code=404, headers={"Cache-Control": "private, no-store"})
+    path = ui / "brand" / name
+    etag = _etag_for(path)
+    if (resp := _check_etag(request, etag)) is not None:
+        return resp
+    headers = {"Cache-Control": "public, max-age=604800, stale-while-revalidate=86400"}
+    if etag:
+        headers["ETag"] = etag
+    return FileResponse(path, headers=headers)
+
+
+@fastapi_app.get("/assets/{name}")
+def asset(request: Request, name: str) -> Response:
+    asset_dir = (ui / "assets").resolve()
+    candidate = (asset_dir / name).resolve()
+    if (
+        not re.fullmatch(
+            r"[\w.\-]+\.(js|mjs|css|svg|png|jpg|jpeg|webp|ico|woff2|woff|json)",
+            name,
+        )
+        or asset_dir not in candidate.parents
+        or not candidate.is_file()
+    ):
+        return Response(status_code=404, headers={"Cache-Control": "private, no-store"})
+    etag = _etag_for(candidate)
+    if (resp := _check_etag(request, etag)) is not None:
+        return resp
+    suffix = candidate.suffix.lower()
+    media_type = ASSET_MEDIA_TYPES.get(suffix, "application/octet-stream")
+    headers = {"Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"}
+    if etag:
+        headers["ETag"] = etag
+    return FileResponse(candidate, media_type=media_type, headers=headers)
+
+
+@fastapi_app.get("/favicon.ico")
+def favicon() -> RedirectResponse:
+    return RedirectResponse("/assets/favicon.svg", 308)
+
+
+# ================================================================ sign up, sign in
+
+
+@fastapi_app.get("/api/public")
+def public_config() -> dict[str, Any]:
+    from . import mailer
+
+    return {
+        "google": auth.google_ready(),
+        "github": auth.github_ready(),
+        "apple": auth.apple_ready(),
+        "mail": mailer.ready(),
+        "verify_email": config.VERIFY_EMAIL,
+    }
+
+
+def _signed_in(
+    request: Request, user: Any, first: bool, redirect: str | None = None
+) -> Response:
+    token = auth.start_session(
+        user.id, _ip(request), request.headers.get("user-agent", "")
+    )
+    resp: Response = (
+        RedirectResponse(redirect, 303)
+        if redirect
+        else JSONResponse({"user": auth.public(user)})
+    )
+    resp.set_cookie(**auth.cookie_args(token))
+    return resp
+
+
+@fastapi_app.post("/api/auth/signup")
+def signup(request: Request, body: dict[str, Any] = Body(...)) -> Response:
+    if not config.ACCOUNTS:
+        raise HTTPException(404, "Sign-up is not available.")
+    try:
+        auth.throttle("signup:" + _ip(request), 8, 3600)
+        user, first = auth.signup(
+            str(body.get("email", "")),
+            str(body.get("password", "")),
+            str(body.get("name", "")),
+        )
+    except auth.AuthError as e:
+        raise HTTPException(400, str(e)) from e
+    if user is not None and not auth.is_verified(user.id):
+        auth.send_verify(user)
+    return _signed_in(request, user, first)
+
+
+@fastapi_app.post("/api/auth/resend-verification")
+def resend_verification(request: Request) -> dict[str, Any]:
+    u = _me(request)
+    if not u:
+        raise HTTPException(401, "Please sign in.")
+    if auth.is_verified(u.id):
+        return {"verified": True}
+    try:
+        auth.throttle("verify:" + u.id, 3, 900)
+    except auth.AuthError as e:
+        raise HTTPException(429, "We've sent a few already.") from e
+    from . import mailer
+
+    return {"sent": auth.send_verify(u), "mail_ready": mailer.ready()}
+
+
+@fastapi_app.get("/auth/verify")
+def verify_email(request: Request, t: str = "") -> RedirectResponse:
+    try:
+        auth.verify_link(t)
+    except auth.AuthError as e:
+        return RedirectResponse("/app?verify_error=" + quote(str(e)), status_code=303)
+    return RedirectResponse("/app?verified=1", status_code=303)
+
+
+@fastapi_app.get("/auth/github/start")
+def github_start() -> RedirectResponse:
+    if not config.ACCOUNTS:
+        return RedirectResponse("/app", 303)
+    try:
+        url, _ = auth.github_url(next_path="/app")
+        return RedirectResponse(url, 303)
+    except Exception:
+        return RedirectResponse("/app?oauth_error=github", 303)
+
+
+@fastapi_app.get("/auth/github/callback")
+def github_callback(
+    request: Request, code: str = "", state: str = ""
+) -> RedirectResponse:
+    if not code:
+        return RedirectResponse("/app?oauth_error=github", 303)
+    try:
+        user, _first, _nxt = auth.github_finish(code, state)
+        token = auth.start_session(
+            user.id, _ip(request), request.headers.get("user-agent", "")
+        )
+        resp = RedirectResponse("/app", 303)
+        resp.set_cookie(**auth.cookie_args(token))
+        return resp
+    except auth.AuthError as e:
+        return RedirectResponse(
+            "/app?oauth_error=github=" + quote(str(e)), status_code=303
+        )
+    except Exception:
+        return RedirectResponse("/app?oauth_error=github", 303)
+
+
+@fastapi_app.get("/auth/google/callback")
+def google_callback(
+    request: Request, code: str = "", state: str = ""
+) -> RedirectResponse:
+    if not code:
+        return RedirectResponse("/login?error=google", 303)
+    try:
+        user, _first, _nxt = auth.google_finish(code, state)
+        token = auth.start_session(
+            user.id, _ip(request), request.headers.get("user-agent", "")
+        )
+        resp = RedirectResponse("/app", 303)
+        resp.set_cookie(**auth.cookie_args(token))
+        return resp
+    except auth.AuthError:
+        return RedirectResponse("/login?error=google", 303)
+    except Exception:
+        return RedirectResponse("/login?error=google", 303)
+
+
+@fastapi_app.get("/auth/apple/start")
+def apple_start() -> RedirectResponse:
+    if not config.ACCOUNTS:
+        return RedirectResponse("/app", 303)
+    try:
+        url, _ = auth.apple_url(next_path="/app")
+        return RedirectResponse(url, 303)
+    except Exception:
+        return RedirectResponse("/app?oauth_error=apple", 303)
+
+
+@fastapi_app.get("/auth/apple/callback")
+def apple_callback(
+    request: Request, code: str = "", state: str = ""
+) -> RedirectResponse:
+    if not code:
+        return RedirectResponse("/app?oauth_error=apple", 303)
+    try:
+        user, _first, _nxt = auth.apple_finish(code, state)
+        token = auth.start_session(
+            user.id, _ip(request), request.headers.get("user-agent", "")
+        )
+        resp = RedirectResponse("/app", 303)
+        resp.set_cookie(**auth.cookie_args(token))
+        return resp
+    except auth.AuthError as e:
+        return RedirectResponse(
+            "/app?oauth_error=apple=" + quote(str(e)), status_code=303
+        )
+    except Exception:
+        return RedirectResponse("/app?oauth_error=apple", 303)
+
+
+@fastapi_app.post("/api/auth/forgot")
+def forgot_password(
+    request: Request, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
+    email = str(body.get("email", "")).strip().lower()
+    try:
+        auth.throttle("forgot-ip:" + _ip(request), 10, 3600)
+        auth.throttle("forgot:" + email, 3, 3600)
+    except auth.AuthError as e:
+        raise HTTPException(429, str(e)) from e
+    auth.forgot(email)
+    return {"ok": True}
+
+
+@fastapi_app.post("/api/auth/reset")
+def reset_password(request: Request, body: dict[str, Any] = Body(...)) -> Response:
+    try:
+        auth.throttle("reset-ip:" + _ip(request), 20, 3600)
+        user = auth.reset_password(
+            str(body.get("token", "")), str(body.get("password", ""))
+        )
+    except auth.AuthError as e:
+        raise HTTPException(400, str(e)) from e
+    return _signed_in(request, user, False)
+
+
+@fastapi_app.post("/api/auth/login")
+def login(request: Request, body: dict[str, Any] = Body(...)) -> Response:
+    if not config.ACCOUNTS:
+        raise HTTPException(404, "Sign-in is not available.")
+    email = str(body.get("email", ""))
+    try:
+        auth.throttle("login-ip:" + _ip(request), 9, 600)
+        user = auth.login(email, str(body.get("password", "")))
+    except auth.AuthError as e:
+        raise HTTPException(400, str(e)) from e
+    return _signed_in(request, user, False)
+
+
+@fastapi_app.post("/api/auth/logout")
+def logout(request: Request) -> JSONResponse:
+    auth.end_session(request.cookies.get(auth.COOKIE, ""))
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(auth.COOKIE, path="/")
+    return resp
+
+
+@fastapi_app.get("/api/auth/me")
+def me(request: Request) -> dict[str, Any]:
+    user = _me(request)
+    return {"user": auth.public(user) if user else None}
+
+
+@fastapi_app.post("/api/auth/password")
+def change_password(
+    request: Request, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
+    user = _me(request)
+    if not user:
+        raise HTTPException(401, "Please sign in.")
+    try:
+        auth.throttle("pw:" + user.id, 6, 600)
+        auth.change_password(
+            user.id,
+            str(body.get("current", "")),
+            str(body.get("new", "")),
+            keep_token=request.cookies.get(auth.COOKIE, ""),
+        )
+    except auth.AuthError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"ok": True}
+
+
+# ================================================================ app status
+
+
+@fastapi_app.get("/api/status")
+def status(request: Request) -> JSONResponse:
+    from . import notices, updates
+
+    me_ = _me(request) or auth.local_user()
+    settings_data = accounts.settings()
+    result: dict[str, Any] = {
+        "user": auth.public(me_),
+        "update": updates.latest() if me_.is_admin else None,
+        "accounts": config.ACCOUNTS,
+        "disk_full": load.disk_full(),
+        "no_ffmpeg": bool(_tools.missing()),
+        "links": {"repo": config.REPO_URL, "follow": config.FOLLOW_URL},
+        "ai": usage.brief(),
+        "unread": notices.unread(),
+        "tour": not bool(settings_data.get("tour_done")),
+        "youtube": accounts.youtube_ready(),
+        "connect": {p: accounts.can_connect(p) for p in accounts.PLATFORM_NAMES},
+        "max_upload_mb": config.MAX_UPLOAD_MB,
+        "upload_part_mb": config.UPLOAD_PART_MB,
+        "max_batch": config.MAX_ACTIVE_JOBS_PER_USER,
+        "styles": {k: v["label"] for k, v in render.STYLES.items()},
+        "layouts": render.LAYOUTS,
+        "speech": _speech_brief(),
+    }
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+def _speech_brief() -> dict[str, Any]:
+    from . import fetch_model
+
+    return {
+        k: {"label": m[0], "size_mb": m[3], "state": fetch_model.status(k)}
+        for k, m in fetch_model.MODELS.items()
+    }
+
+
+# ================================================================ videos
+
+
+def _job_or_404(jid: str) -> Any:
+    job = jobs.get(jid) if re.fullmatch(r"[\w\-]{8,60}", jid) else None
+    if not job:
+        raise HTTPException(404, "No such video")
+    return job
+
+
+def _job_slots() -> None:
+    from . import tools
+
+    if tools.missing():
+        raise HTTPException(503, tools.HELP)
+    if jobs.busy_count() >= config.MAX_ACTIVE_JOBS_PER_USER:
+        raise HTTPException(
+            429,
+            f"You already have {config.MAX_ACTIVE_JOBS_PER_USER} videos in progress.",
+        )
+
+
+_create_lock = threading.Lock()
+_lookups = threading.BoundedSemaphore(8)
+_disk: dict[str, Any] = {}
+
+
+def _quota() -> None:
+    if load.disk_full():
+        from . import storage
+
+        raise HTTPException(507, storage.full_message())
+    uid = ctx.uid()
+    got = _disk.get(uid)
+    if not got or time.time() - got[0] > 60:
+        total = 0
+        for root, _dirs, files in os.walk(config.user_dir(uid)):
+            for f in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, f))
+                except OSError:
+                    pass
+        got = _disk[uid] = (time.time(), total)
+    if got[1] > config.MAX_USER_GB * 1e9:
+        raise HTTPException(
+            507, "Your storage is full. Delete some older videos to make room."
+        )
+
+
+def _throttle(
+    key: str,
+    limit: int,
+    window: int,
+    msg: str = "Too many requests at once. Wait a moment.",
+) -> None:
+    try:
+        auth.throttle(key, limit, window)
+    except auth.AuthError as e:
+        raise HTTPException(429, msg) from e
+
+
+def _lookup(fn: Callable[..., Any], *a: Any) -> Any:
+    if not _lookups.acquire(blocking=False):
+        raise HTTPException(429, "Lots of people are looking things up right now.")
+    try:
+        return fn(*a)
+    finally:
+        _lookups.release()
+
+
+def _creator_rows() -> list[Any]:
+    out = []
+    for c in creators.all_creators():
+        if profiles.needs_refresh(c):
+            profiles.refresh(c["id"])
+        s = live.active_for(c["id"])
+        out.append(
+            {
+                **c,
+                "live_job": s.job["id"] if s else None,
+                "log": creators.read_log(c["id"], 30),
+            }
+        )
+    return out
+
+
+def _sync_token() -> str:
+    return f"{BOOT}.{ctx.version()}.{jobs.queue_epoch() if jobs.busy_count() else 0}"
+
+
+def _sync_unchanged(v: str) -> dict[str, Any] | None:
+    if not v or v != _sync_token():
+        return None
+    mem = getattr(creators, "_mem", None)
+    if not isinstance(mem, dict):
+        return None
+    mine = mem.get(ctx.uid())
+    if not isinstance(mine, dict):
+        return None
+    for c in list(mine.values()):
+        if isinstance(c, dict) and profiles.needs_refresh(c):
+            cid = c.get("id")
+            if cid:
+                profiles.refresh(cid)
+    return {"v": v}
+
+
+@fastapi_app.get("/api/sync")
+def sync(v: str = "") -> dict[str, Any]:
+    token = _sync_token()
+    if v == token:
+        return _sync_unchanged(v) or {"v": token}
+    from . import notices
+
+    return {
+        "v": token,
+        "jobs": [jobs.public(j) for j in jobs.list_jobs()],
+        "creators": _creator_rows(),
+        "accounts": accounts.list_accounts(),
+        "ai": usage.brief(),
+        "unread": notices.unread(),
+    }
+
+
+@fastapi_app.get("/api/jobs")
+def list_jobs() -> list[Any]:
+    return [jobs.public(j) for j in jobs.list_jobs()]
+
+
+@fastapi_app.get("/api/jobs/{jid}")
+def get_job(jid: str) -> Any:
+    return jobs.public(_job_or_404(jid))
+
+
+@fastapi_app.get("/api/preview")
+def link_preview(request: Request, url: str = "") -> Any:
+    url = url.strip()[:500]
+    if not media.site_allowed(url):
+        raise HTTPException(
+            400, "Paste a full link to a YouTube, Twitch or Kick video."
+        )
+    me_user = _me(request)
+    if not me_user:
+        raise HTTPException(401, "Please sign in.")
+    try:
+        auth.throttle(f"preview:{me_user.id}", 12, 60)
+    except auth.AuthError as e:
+        raise HTTPException(429, "Too many links at once.") from e
+    try:
+        return media.preview(url)
+    except media.YouTubeBlocked as e:
+        raise HTTPException(503, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(422, "Couldn't open that video.") from e
+
+
+@fastapi_app.post("/api/jobs")
+def create_from_link(body: dict[str, Any] = Body(...)) -> Any:
+    _need_verified()
+    _quota()
+    _throttle("newjob:" + ctx.uid(), 30, 600)
+    url = str(body.get("url", "")).strip()[:500]
+    if not media.site_allowed(url):
+        raise HTTPException(400, "Paste a full link.")
+    try:
+        media.check_youtube(url)
+    except media.YouTubeBlocked as e:
+        raise HTTPException(503, str(e)) from e
+    creator = str(body.get("creator") or "") or None
+    if creator and not creators.get(creator):
+        raise HTTPException(404, "No such creator")
+    try:
+        with _create_lock:
+            _job_slots()
+            job = jobs.create(
+                {"type": "url", "url": url, "name": url},
+                body.get("options") or {},
+                creator=creator,
+            )
+    except (ValueError, TypeError) as e:
+        raise HTTPException(
+            400, str(e) if isinstance(e, ValueError) else "Those options aren't valid."
+        ) from e
+    seen = media._PREVIEWS.get(url)
+    if seen:
+        job.update(
+            title=seen["title"], uploader=seen["uploader"], duration=seen["duration"]
+        )
+        if media.save_thumb(jobs.job_dir(job["id"]), url=url):
+            job["thumb"] = True
+        jobs.save(job)
+    return jobs.public(job)
+
+
+# ================================================================ Inbox API
+
+
+@fastapi_app.get("/api/inbox")
+def list_inbox() -> dict[str, Any]:
+    all_jobs = jobs.list_jobs()
+    inbox: list[dict[str, Any]] = []
+    for job in all_jobs:
+        for clip in job["clips"]:
+            if (
+                clip.get("status") == "done"
+                and not clip.get("posted")
+                and not clip.get("rejected")
+            ):
+                already_queued = False
+                for post_list in clip.get("posts", {}).values():
+                    if post_list.get("status") in ("scheduled", "posting", "posted"):
+                        already_queued = True
+                        break
+                if not already_queued:
+                    inbox.append(
+                        {
+                            "jobId": job["id"],
+                            "clip": clip,
+                            "creator": job["creator"],
+                            "title": clip.get("title") or clip.get("hook") or "Clip",
+                            "score": clip.get("score", 0),
+                            "duration": clip.get("end", 0) - clip.get("start", 0),
+                            "file": clip.get("file"),
+                            "start": clip.get("start"),
+                            "end": clip.get("end"),
+                        }
+                    )
+    inbox.sort(key=lambda x: -float(x["score"]))
+    return {"clips": inbox}
+
+
+@fastapi_app.get("/api/autopilot/status")
+def autopilot_status() -> dict[str, Any]:
+    all_creators = creators.all_creators()
+    status_rows: list[dict[str, Any]] = []
+    for c in all_creators:
+        status_rows.append(
+            {
+                "creatorId": c["id"],
+                "creatorName": c["name"],
+                "autopost": c.get("autopost", False),
+                "autonomy": c.get("autonomy", 1),
+                "accounts": c.get("accounts", []),
+                "postMinScore": c.get("post_min_score", 0),
+                "dailyCap": c.get("daily_cap", 3),
+                "postGapMin": c.get("post_gap_min", 120),
+                "vetoWindowS": c.get("veto_window_s", 3600),
+            }
+        )
+    settings_data = accounts.settings()
+    return {
+        "creators": status_rows,
+        "globalPaused": bool(settings_data.get("paused", False)),
+    }
+
+
+@fastapi_app.put("/api/creators/{cid}/autonomy")
+def set_creator_autonomy(
+    request: Request, cid: str, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
+    if config.ACCOUNTS and not _me(request):
+        raise HTTPException(401, "Please sign in.")
+    creator = creators.get(cid)
+    if not creator:
+        raise HTTPException(404, "Creator not found")
+    level = body.get("level")
+    if level is None or not isinstance(level, int) or level < 0 or level > 3:
+        raise HTTPException(400, "Autonomy level must be 0, 1, 2, or 3")
+    creators.update(cid, {"autonomy": level})
+    return {"ok": True, "autonomy": level}
+
+
+@fastapi_app.put("/api/settings/posting")
+def set_posting_settings(
+    request: Request, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
+    if config.ACCOUNTS:
+        _admin(request)
+    settings_data = accounts.settings()
+    if "paused" in body:
+        settings_data["paused"] = bool(body["paused"])
+        accounts.save_settings(settings_data)
+    return {"ok": True, "paused": bool(settings_data["paused"])}
+
+
+@fastapi_app.post("/api/upload")
+def create_from_file(
+    file: UploadFile = File(...), options: str = Form(""), creator: str = Form("")
+) -> Any:
+    _need_verified()
+    _quota()
+    _job_slots()
+    name = re.sub(r"[^\w.\- ]", "_", Path(file.filename or "video.mp4").name)[:120]
+    ext = Path(name).suffix.lower()
+    if ext not in VIDEO_TYPES:
+        raise HTTPException(400, "Upload a video file (mp4, mov, mkv or webm).")
+    if creator and not creators.get(creator):
+        raise HTTPException(404, "No such creator")
+    try:
+        opts = json.loads(options)
+        opts = opts if isinstance(opts, dict) else {}
+    except ValueError:
+        opts = {}
+    updir = config.TMP_DIR / "uploads"
+    updir.mkdir(exist_ok=True)
+    tmp = updir / f"{os.urandom(8).hex()}{ext}"
+    limit, size = config.MAX_UPLOAD_MB * 1024 * 1024, 0
+    try:
+        with tmp.open("wb") as f:
+            while chunk := file.file.read(4 * 1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, "That file is too big.")
+                f.write(chunk)
+        try:
+            with _create_lock:
+                _job_slots()
+                job = jobs.create(
+                    {"type": "file", "path": str(tmp), "name": name},
+                    opts,
+                    enqueue=False,
+                    creator=creator or None,
+                )
+        except (ValueError, TypeError) as e:
+            raise HTTPException(400, "Those options aren't valid.") from e
+        _disk.pop(ctx.uid(), None)
+        dest = jobs.job_dir(job["id"]) / ("source" + ext)
+        shutil.move(str(tmp), dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+    job["source"]["path"] = str(dest)
+    jobs.enqueue(job)
+    return jobs.public(job)
+
+
+# ================================================================ chunked uploads
+
+
+_UP_ROOT: Path | None = None
+
+
+def _up_root() -> Path:
+    global _UP_ROOT
+    if _UP_ROOT is None:
+        _UP_ROOT = config.TMP_DIR / "uploads"
+        _UP_ROOT.mkdir(parents=True, exist_ok=True)
+    return _UP_ROOT
+
+
+def _up_get(upid: str) -> dict[str, Any] | None:
+    d = _up_root() / f"up-{upid}"
+    if not d.is_dir():
+        return None
+    try:
+        loaded = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _up_sweep() -> None:
+    now = time.time()
+    uid = ctx.uid()
+    for d in _up_root().glob("up-*"):
+        try:
+            m = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+            if m.get("user") != uid:
+                continue
+            mtime = d.stat().st_mtime
+            if now - mtime > 900:
+                shutil.rmtree(d, ignore_errors=True)
+        except (OSError, ValueError):
+            pass
+
+
+@fastapi_app.post("/api/upload/start")
+def upload_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _need_verified()
+    _job_slots()
+    _quota()
+    try:
+        auth.throttle("upstart:" + ctx.uid(), 30, 600)
+    except auth.AuthError as e:
+        raise HTTPException(429, "Too many upload starts. Wait a moment.") from e
+    name = re.sub(r"[^\w.\- ]", "_", Path(str(body.get("name") or "video.mp4")).name)[
+        :120
+    ]
+    ext = Path(name).suffix.lower()
+    if ext not in VIDEO_TYPES:
+        raise HTTPException(400, "Upload a video file (mp4, mov, mkv or webm).")
+    size = body.get("size")
+    if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+        raise HTTPException(400, "Bad file size.")
+    if size > config.MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(
+            413, f"That file is too big. The limit is {config.MAX_UPLOAD_MB} MB."
+        )
+    creator = str(body.get("creator") or "")
+    if creator and not creators.get(creator):
+        raise HTTPException(404, "No such creator")
+    opts = body.get("options") if isinstance(body.get("options"), dict) else {}
+    try:
+        jobs.clean_options(opts)
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, "Those options aren't valid.") from e
+    _up_sweep()
+    mine = 0
+    for d in _up_root().glob("up-*"):
+        try:
+            mine += (
+                json.loads((d / "meta.json").read_text(encoding="utf-8")).get("user")
+                == ctx.uid()
+            )
+        except (OSError, ValueError):
+            pass
+    if mine >= config.MAX_ACTIVE_JOBS_PER_USER:
+        raise HTTPException(
+            429, f"You already have {mine} uploads in progress. Let one finish first."
+        )
+    part = config.UPLOAD_PART_MB * 1024 * 1024
+    upid = os.urandom(12).hex()
+    d = _up_root() / f"up-{upid}"
+    d.mkdir()
+    meta = {
+        "user": ctx.uid(),
+        "name": name,
+        "ext": ext,
+        "size": size,
+        "part": part,
+        "parts": -(-size // part),
+        "options": opts,
+        "creator": creator,
+        "t": time.time(),
+    }
+    (d / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return {"id": upid, "part": part, "parts": meta["parts"]}
+
+
+@fastapi_app.put("/api/upload/{upid}/{n}")
+async def upload_part(request: Request, upid: str, n: int) -> dict[str, Any]:
+    meta = _up_get(upid)
+    if not meta:
+        raise HTTPException(404, "No such upload.")
+    if meta["user"] != ctx.uid():
+        raise HTTPException(404, "No such upload.")
+    if not 0 <= n < meta["parts"]:
+        raise HTTPException(400, "No such piece.")
+    want = (
+        meta["part"]
+        if n < meta["parts"] - 1
+        else meta["size"] - meta["part"] * (meta["parts"] - 1)
+    )
+    d = _up_root() / f"up-{upid}"
+    tmp = d / f"{n:05d}.{os.urandom(4).hex()}.tmp"
+    got = 0
+    try:
+        with tmp.open("wb") as f:
+            async for chunk in request.stream():
+                got += len(chunk)
+                if got > want:
+                    raise HTTPException(400, "That piece is the wrong size.")
+                f.write(chunk)
+        if got != want:
+            raise HTTPException(400, "That piece is the wrong size.")
+        tmp.replace(d / f"{n:05d}.part")
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"ok": True, "n": n}
+
+
+@fastapi_app.post("/api/upload/{upid}/finish")
+def upload_finish(upid: str) -> Any:
+    meta = _up_get(upid)
+    if not meta:
+        raise HTTPException(404, "No such upload.")
+    if meta["user"] != ctx.uid():
+        raise HTTPException(404, "No such upload.")
+    _need_verified()
+    _quota()
+    d = _up_root() / f"up-{upid}"
+    try:
+        _create_lock.acquire()
+        if not (d / "meta.json").is_file():
+            raise HTTPException(404, "This upload is gone.")
+        parts = []
+        for n in range(meta["parts"]):
+            p = d / f"{n:05d}.part"
+            if not p.is_file():
+                raise HTTPException(409, "A piece is missing.")
+            parts.append(p)
+        updir = config.TMP_DIR / "uploads"
+        updir.mkdir(exist_ok=True)
+        tmp = updir / f"{os.urandom(8).hex()}{meta['ext']}"
+        with tmp.open("wb") as out:
+            for p in parts:
+                out.write(p.read_bytes())
+                p.unlink(missing_ok=True)
+        shutil.rmtree(d, ignore_errors=True)
+        name = meta["name"]
+        opts = meta.get("options") or {}
+        job = jobs.create(
+            {"type": "file", "path": str(tmp), "name": name},
+            opts,
+            enqueue=False,
+            creator=meta.get("creator") or None,
+        )
+        _disk.pop(ctx.uid(), None)
+        dest = jobs.job_dir(job["id"]) / ("source" + meta["ext"])
+        shutil.move(str(tmp), dest)
+        job["source"]["path"] = str(dest)
+        jobs.enqueue(job)
+        return jobs.public(job)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(400, "Couldn't finish the upload: " + str(e)) from None
+    finally:
+        with contextlib.suppress(RuntimeError):
+            _create_lock.release()
+
+
+@fastapi_app.delete("/api/upload/{upid}")
+def upload_cancel(upid: str) -> dict[str, Any]:
+    meta = _up_get(upid)
+    if not meta:
+        raise HTTPException(404, "No such upload.")
+    if meta["user"] != ctx.uid():
+        raise HTTPException(404, "No such upload.")
+    shutil.rmtree(_up_root() / f"up-{upid}", ignore_errors=True)
+    return {"ok": True}
+
+
+# ================================================================ creators
+
+
+@fastapi_app.get("/api/creators")
+def list_creators() -> list[Any]:
+    return list(creators.all_creators())
+
+
+@fastapi_app.post("/api/creators")
+def create_creator(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    name = str(body.get("name", "")).strip()
+    if not name:
+        raise HTTPException(400, "Name is required")
+    creator = creators.create({"name": name})
+    return {"id": creator["id"], "name": creator["name"]}
+
+
+@fastapi_app.get("/api/creators/{cid}")
+def get_creator(cid: str) -> Any:
+    creator = creators.get(cid)
+    if not creator:
+        raise HTTPException(404, "No such creator")
+    return creator
+
+
+@fastapi_app.put("/api/creators/{cid}")
+def update_creator(cid: str, body: dict[str, Any] = Body(...)) -> Any:
+    try:
+        return creators.update(cid, body)
+    except KeyError as e:
+        raise HTTPException(404, "No such creator") from e
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, "Those options aren't valid.") from e
+
+
+@fastapi_app.delete("/api/creators/{cid}")
+def delete_creator(cid: str) -> dict[str, Any]:
+    if not creators.delete(cid):
+        raise HTTPException(404, "No such creator")
+    return {"ok": True}
+
+
+# ================================================================ account
+
+
+@fastapi_app.post("/api/account/delete")
+def delete_account(
+    request: Request, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
+    if not config.ACCOUNTS:
+        raise HTTPException(409, "Account deletion is not available.")
+    user = _me(request)
+    if not user:
+        raise HTTPException(401, "Please sign in.")
+    confirm = str(body.get("confirm", ""))
+    if confirm != user.email:
+        raise HTTPException(409, "Email confirmation does not match.")
+    account.delete_account(user.id)
+    return {"ok": True}
+
+
+# ================================================================ youtube cookies
+
+
+@fastapi_app.get("/api/youtube-cookies")
+def yt_cookies_get(request: Request) -> dict[str, Any]:
+    _admin(request)
+    f = config.YT_COOKIES
+    return {
+        "saved": f.is_file(),
+        "updated": int(f.stat().st_mtime) if f.is_file() else 0,
+    }
+
+
+@fastapi_app.put("/api/youtube-cookies")
+def yt_cookies_put(
+    request: Request, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
+    _admin(request)
+    f, text = config.YT_COOKIES, str(body.get("text") or "")
+    if body.get("remove"):
+        f.unlink(missing_ok=True)
+    else:
+        rows = [
+            line.split("\t")
+            for line in text.splitlines()
+            if line.strip() and not line.startswith("# ")
+        ]
+        if len(text) > 1_000_000 or not any(
+            len(r) == 7 and "youtube.com" in r[0] for r in rows
+        ):
+            raise HTTPException(
+                400,
+                "That doesn't look like a cookies.txt file with YouTube cookies in it. Export it "
+                'from a browser signed in to YouTube, with an extension such as "Get cookies.txt LOCALLY".',
+            )
+        text = (
+            text
+            if text.startswith("# Netscape")
+            else "# Netscape HTTP Cookie File\n" + text
+        )
+        f.write_text(text, encoding="utf-8")
+        with contextlib.suppress(OSError):
+            f.chmod(0o600)
+    media._yt_refused_until = 0.0
+    return yt_cookies_get(request)
+
+
+# ================================================================ settings
+
+
+@fastapi_app.get("/api/settings")
+def get_settings() -> dict[str, Any]:
+    return accounts.settings()
+
+
+@fastapi_app.put("/api/settings")
+def update_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    accounts.save_settings(body)
+    return accounts.settings()
+
+
+# ================================================================ AI settings
+
+
+@fastapi_app.get("/api/ai")
+def get_ai() -> dict[str, Any]:
+    current = ai.current()
+    key_str = ai.key()
+    key_hint = key_str[-4:] if len(key_str) >= 4 else ""
+    return {
+        "ready": ai.ready(),
+        "has_key": bool(key_str),
+        "provider": current.get("provider", ""),
+        "model": current.get("models", [""])[0] if current.get("models") else "",
+        "models": current.get("models", []),
+        "key_hint": key_hint,
+        "providers": [
+            {"id": p, "label": ai.PROVIDERS[p][0], "models": ai.PROVIDERS[p][4]}
+            for p in ai.PROVIDERS
+        ],
+    }
+
+
+@fastapi_app.put("/api/ai")
+def update_ai(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    provider = str(body.get("provider", "")).strip()
+    key = str(body.get("key", "")).strip()
+    models = str(body.get("models", "")).strip()
+    base_url = str(body.get("base_url", "")).strip()
+
+    if not provider or provider not in ai.PROVIDERS:
+        raise HTTPException(400, "Unknown provider")
+    if provider not in ai.NO_KEY and not key:
+        current = ai.current()
+        if current.get("provider") != provider or not current.get("key"):
+            raise HTTPException(400, "API key is required")
+    if provider != "ollama" and not models:
+        raise HTTPException(400, "At least one model is required")
+    if provider == "custom" and not base_url:
+        raise HTTPException(400, "Custom provider needs a base URL")
+
+    model_list = [m.strip() for m in models.split(",") if m.strip()] if models else []
+    try:
+        ai.save(provider, model_list, base_url, key if key else None)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+    usage.forget_all()
+    return get_ai()
+
+
+@fastapi_app.get("/api/usage")
+def ai_usage() -> dict[str, Any]:
+    creator_names = {str(c["id"]): str(c["name"]) for c in creators.all_creators()}
+    return usage.summary(creator_names)
+
+
+@fastapi_app.post("/api/ai/models")
+def list_ai_models(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    provider = str(body.get("provider", "")).strip()
+    key = str(body.get("key", "")).strip()
+    if not provider or provider not in ai.PROVIDERS:
+        raise HTTPException(400, "Unknown provider")
+    if provider not in ai.NO_KEY and not key:
+        current = ai.current()
+        if current.get("provider") != provider or not current.get("key"):
+            raise HTTPException(400, "API key is required")
+
+    try:
+        models = ai.list_models(provider, with_key=key)
+        return {"models": models}
+    except ai.AIError as e:
+        raise HTTPException(502, str(e)) from None
+
+
+@fastapi_app.post("/api/ai/test")
+def test_ai(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    provider = str(body.get("provider", "")).strip()
+    key = str(body.get("key", "")).strip()
+    models = str(body.get("models", "")).strip()
+    base_url = str(body.get("base_url", "")).strip()
+
+    if provider:
+        if provider not in ai.PROVIDERS:
+            raise HTTPException(400, "Unknown provider")
+        if provider != "custom" and not key:
+            current = ai.current()
+            if current.get("provider") != provider or not current.get("key"):
+                raise HTTPException(400, "API key is required")
+        model_list = (
+            [m.strip() for m in models.split(",") if m.strip()] if models else []
+        )
+        try:
+            ai.save(provider, model_list, base_url, key if key else None)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+        usage.forget_all()
+
+    try:
+        result = ai.test()
+        return {
+            "ok": True,
+            "model": result.get("model", ""),
+            "ok_result": result.get("ok", False),
+        }
+    except ai.AIError as e:
+        raise HTTPException(502, str(e)) from None
+    except ValueError as e:
+        return {"ok": False, "model": "", "ok_result": False, "error": str(e)}
+
+
+# ================================================================ media / clips
+
+
+@fastapi_app.get("/media/{job_id}/{filename}")
+def serve_media(job_id: str, filename: str, download: str = "") -> FileResponse:
+    if not filename or Path(filename).name != filename or filename in (".", ".."):
+        raise HTTPException(400, "Invalid filename")
+    job = _job_or_404(job_id)
+    clip = next((c for c in job["clips"] if c.get("file") == filename), None)
+    if not clip:
+        raise HTTPException(404, "No such clip")
+    base_dir = Path(job["dir"]).resolve()
+    candidates = [
+        (base_dir / filename).resolve(),
+        (base_dir / "clips" / filename).resolve(),
+    ]
+    resolved = next(
+        (
+            p
+            for p in candidates
+            if p.is_file() and (p == base_dir or base_dir in p.parents)
+        ),
+        None,
+    )
+    if not resolved:
+        raise HTTPException(404, "File not found")
+    if download:
+        title = clip.get("title") or clip.get("id") or filename
+        ext = resolved.suffix or ".mp4"
+        dl_name = f"{title}{ext}" if not title.endswith(ext) else title
+        dl_name = re.sub(r"[^\w\s.\-]", "", dl_name)[:200]
+        return FileResponse(resolved, filename=dl_name, media_type="video/mp4")
+    return FileResponse(resolved, media_type="video/mp4")
+
+
+# ================================================================ apps / OAuth config
+
+
+@fastapi_app.get("/api/apps")
+def get_apps(request: Request) -> dict[str, Any]:
+    _admin(request)
+    res: dict[str, Any] = accounts.apps_public()
+    return res
+
+
+@fastapi_app.put("/api/apps")
+def update_app(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _admin(request)
+    platform = str(body.get("platform", "")).strip()
+    client_id = str(body.get("client_id", "")).strip()
+    client_secret = str(body.get("client_secret", "")).strip()
+    if platform not in accounts.PLATFORM_NAMES:
+        raise HTTPException(400, "Unknown platform")
+    try:
+        accounts.save_app(platform, client_id, client_secret)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {
+        platform: {
+            "ready": True,
+            "redirect": config.PUBLIC_URL + f"/oauth/{platform}/callback",
+        }
+    }
+
+
+@fastapi_app.get("/oauth/{platform}/start")
+def connect_start(platform: str) -> RedirectResponse:
+    if platform not in accounts.PLATFORM_NAMES:
+        raise HTTPException(404)
+    try:
+        return RedirectResponse(accounts.connect_url(platform), 303)
+    except ValueError as e:
+        return _back(connect_error=str(e))
+
+
+@fastapi_app.get("/oauth/{platform}/callback")
+def connect_callback(
+    platform: str,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    error_description: str = "",
+    error_reason: str = "",
+) -> RedirectResponse:
+    if platform not in accounts.PLATFORM_NAMES:
+        raise HTTPException(404)
+    name = accounts.PLATFORM_NAMES[platform]
+    if error or not code:
+        why = (
+            "you cancelled"
+            if error in ("access_denied",) or error_reason == "user_denied"
+            else (error_description or error or "no sign-in code came back")
+        )
+        return _back(connect_error=f"{name} was not connected: {why[:160]}.")
+    try:
+        _throttle("connect:" + ctx.uid(), 30, 600)
+        acc = accounts.connect_finish(platform, code, state)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        return _back(connect_error=f"{name} was not connected: {safe.friendly(e, 240)}")
+    return _back(connected=platform, name=acc["name"])
+
+
+@fastapi_app.get("/pub/{token}.mp4")
+def public_clip(token: str) -> FileResponse:
+    """A clip for a platform to fetch while posting it: one clip, one hour, signed (see accounts.clip_link)."""
+    got = accounts.read_clip_link(token)
+    if not got:
+        raise HTTPException(404)
+    uid, job_id, name = got
+    with ctx.as_user(uid):
+        job = jobs.get(job_id) if re.fullmatch(r"[\w\-]{8,60}", job_id) else None
+        f = Path(job["dir"]) / "clips" / name if job else None
+    if not f or not f.is_file():
+        raise HTTPException(404)
+    return FileResponse(
+        f, media_type="video/mp4", headers={"Cache-Control": "private, no-store"}
+    )
+
+
+@fastapi_app.get("/api/accounts")
+def list_accounts() -> list[Any]:
+    res: list[Any] = accounts.list_accounts()
+    return res
+
+
+@fastapi_app.get("/api/overview")
+def overview() -> dict[str, Any]:
+    return {"creators": creators.all_creators()}
+
+
+@fastapi_app.get("/api/notifications")
+def notifications_list() -> dict[str, Any]:
+    from . import notices
+
+    res: dict[str, Any] = notices.mine()
+    return res
+
+
+@fastapi_app.post("/api/notifications/read")
+def notifications_read() -> dict[str, bool]:
+    from . import notices
+
+    notices.read_all()
+    return {"ok": True}
+
+
+def _uid_ok(uid: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_]{6,40}", uid):
+        raise HTTPException(404)
+    return uid
+
+
+@fastapi_app.get("/api/admin/overview")
+def admin_overview(request: Request) -> dict[str, Any]:
+    _admin(request)
+    try:
+        res: dict[str, Any] = admins.overview()
+        return res
+    except Exception as e:
+        raise HTTPException(500, str(e)) from e
+
+
+@fastapi_app.get("/api/admin/users/{uid}")
+def admin_user(request: Request, uid: str) -> dict[str, Any]:
+    _admin(request)
+    try:
+        res: dict[str, Any] = admins.user_detail(_uid_ok(uid))
+        return res
+    except admins.Refused as e:
+        raise HTTPException(e.status, str(e)) from e
+
+
+@fastapi_app.post("/api/admin/users/{uid}/disabled")
+def admin_disable(
+    request: Request, uid: str, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
+    me_ = _admin(request)
+    try:
+        res: dict[str, Any] = admins.set_disabled(
+            me_, _uid_ok(uid), bool(body.get("disabled"))
+        )
+        return res
+    except admins.Refused as e:
+        raise HTTPException(e.status, str(e)) from e
+
+
+@fastapi_app.post("/api/admin/users/{uid}/delete")
+def admin_delete_user(
+    request: Request, uid: str, body: dict[str, Any] = Body(...)
+) -> dict[str, bool]:
+    me_ = _admin(request)
+    target = auth.get_user(_uid_ok(uid))
+    if not target:
+        raise HTTPException(404, "No such account")
+    if target.id == me_.id:
+        raise HTTPException(400, "You can't delete your own account from here.")
+    if str(body.get("confirm") or "").strip().lower() != target.email.lower():
+        raise HTTPException(400, "Type the account's email address exactly to confirm.")
+    try:
+        account.delete_account(target.id)
+    except account.Busy as e:
+        raise HTTPException(409, str(e)) from e
+    with db.engine.begin() as c:
+        admins._log(c, me_.id, "delete", target.id, "account deleted")
+    return {"ok": True}
+
+
+# ================================================================ storage
+
+
+@fastapi_app.get("/api/storage")
+def get_storage(request: Request) -> dict[str, Any]:
+    from . import storage
+
+    _admin(request)
+    res: dict[str, Any] = storage.info(_on_this_computer(request))
+    return res
+
+
+@fastapi_app.put("/api/storage")
+def update_storage(
+    request: Request, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
+    from . import storage
+
+    _admin(request)
+    if "cancel" in body:
+        storage.cancel_change()
+        res: dict[str, Any] = storage.info(_on_this_computer(request))
+        return res
+    if "path" in body:
+        try:
+            storage.change(str(body["path"]), move=bool(body.get("move", True)))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+    res = storage.info(_on_this_computer(request))
+    return res
+
+
+@fastapi_app.post("/api/storage/open")
+def open_storage(request: Request) -> dict[str, bool]:
+    from . import storage
+
+    _admin(request)
+    if not _on_this_computer(request):
+        raise HTTPException(
+            400, "The folder can only be opened on the computer Clipforge runs on."
+        )
+    try:
+        storage.open_folder()
+    except OSError as e:
+        raise HTTPException(
+            500, "Couldn't open the folder: " + safe.friendly(e, 200)
+        ) from e
+    return {"ok": True}
+
+
+# ================================================================ speech models
+
+
+@fastapi_app.get("/api/speech")
+def get_speech(request: Request) -> dict[str, Any]:
+    _admin(request)
+    from . import fetch_model
+
+    return {
+        "models": [
+            {"lang": k, "state": fetch_model.status(k), "size_mb": m[3]}
+            for k, m in fetch_model.MODELS.items()
+        ]
+    }
+
+
+@fastapi_app.post("/api/speech/{lang}")
+def install_speech(request: Request, lang: str) -> dict[str, Any]:
+    _admin(request)
+    from . import fetch_model
+
+    if lang not in fetch_model.MODELS:
+        raise HTTPException(400, "Unknown language")
+    fetch_model.ensure(lang)
+    return {"state": fetch_model.status(lang)}
+
+
+@fastapi_app.delete("/api/speech/{lang}")
+def uninstall_speech(request: Request, lang: str) -> dict[str, Any]:
+    _admin(request)
+    from . import fetch_model
+
+    if lang not in fetch_model.MODELS:
+        raise HTTPException(404, "Unknown language")
+    if lang == fetch_model.DEFAULT:
+        raise HTTPException(400, "The default language model cannot be removed.")
+    if not transcribe.unload(lang):
+        raise HTTPException(
+            409, "This model is in use right now. Try again when it is free."
+        )
+    fetch_model.uninstall(lang)
+    return {"state": fetch_model.status(lang)}
+
+
+# ================================================================ rerender / clip_text / clip_write
+
+
+def rerender(job_id: str, clip_id: str, options: dict[str, Any]) -> dict[str, Any]:
+    """Rerender a clip with new options."""
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "No such job")
+    clip = next((c for c in job["clips"] if c["id"] == clip_id), None)
+    if not clip:
+        raise HTTPException(404, "No such clip")
+    if "captions" in options and type(options["captions"]) is not bool:
+        raise HTTPException(400, "Invalid captions preference")
+    for k, v in options.items():
+        if k == "hashtags":
+            clip["hashtags"] = jobs.clean_hashtags(v)
+        else:
+            clip[k] = v
+    jobs.save(job)
+    jobs._q.put(("clip", job["id"], clip["id"]), user=job["user"])
+    res: dict[str, Any] = jobs.public(job)
+    return res
+
+
+def new_creator(data: dict[str, Any]) -> dict[str, Any]:
+    """Create a new creator with validation."""
+    name = str(data.get("name", "")).strip()
+    if not name:
+        raise HTTPException(400, "Name is required")
+    if "captions" in data and type(data["captions"]) is not bool:
+        raise HTTPException(400, "Invalid captions preference")
+    res: dict[str, Any] = creators.create(data)
+    return res
+
+
+def clip_text(job_id: str, clip_id: str, options: dict[str, Any]) -> dict[str, bool]:
+    """Save manually edited text for a clip."""
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "No such job")
+    clip = next((c for c in job["clips"] if c["id"] == clip_id), None)
+    if not clip:
+        raise HTTPException(404, "No such clip")
+    try:
+        jobs.save_post_text(job, clip, options)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"ok": True}
+
+
+def clip_write(job_id: str, clip_id: str) -> dict[str, Any]:
+    """Generate new post text for a clip using AI."""
+    _throttle(f"ai_write:{ctx.uid()}", 20, 60, "Too many AI requests. Wait a moment.")
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "No such job")
+    clip = next((c for c in job["clips"] if c["id"] == clip_id), None)
+    if not clip:
+        raise HTTPException(404, "No such clip")
+
+    words_path = Path(job["dir"]) / "words.json"
+    if not words_path.exists():
+        raise HTTPException(503, "Transcript not available")
+    words = json.loads(words_path.read_text(encoding="utf-8"))
+
+    clip_words = [
+        w
+        for w in words
+        if clip.get("start", 0) <= w.get("s", 0) < clip.get("end", float("inf"))
+    ]
+    text = " ".join(w.get("w", "") for w in clip_words)
+
+    if len(text.split()) < 4:
+        raise HTTPException(400, "Too few words in this clip for AI to write about it.")
+
+    game = job.get("game")
+    uploader = job.get("uploader", "")
+    title = job.get("title", "")
+
+    prompt = brain._one_prompt(
+        "Write the post text for this short clip. The person posting it will read it first.",
+        text,
+        title,
+        uploader,
+        game,
+    )
+
+    try:
+        out, _model, _tokens = brain.ask_ai(prompt, purpose="Clip: post text")
+    except RuntimeError as e:
+        if "not set up" in str(e):
+            raise HTTPException(503, "The AI is not set up on this server.") from e
+        raise HTTPException(502, str(e)) from e
+
+    c = brain._first(out)
+    if not c or not (c.get("title") or c.get("description")):
+        raise HTTPException(
+            502,
+            "The AI answered, but without a usable title or description. Try again.",
+        )
+
+    c = brain._tidy(c, 0, 0, game) if c else None
+    if not c:
+        raise HTTPException(
+            502,
+            "The AI answered, but without a usable title or description. Try again.",
+        )
+
+    return {
+        "title": c["title"],
+        "description": c.get("description", ""),
+        "hashtags": c.get("hashtags", []),
+    }
+
+
+# Apply Gate middleware after all routes are defined
+app: Any = Gate(fastapi_app)
+
+
+# ================================================================ main
+
+
+def main() -> None:
+    print(f"\n  Clipforge is running:  {config.PUBLIC_URL}\n")
+    if not config.ACCOUNTS and (
+        config.HTTPS or config.HOST not in ("127.0.0.1", "localhost", "::1")
+    ):
+        print(
+            "  Sign-in is off, so anyone who can reach this address can use Clipforge and its AI key.\n"
+            "  On a server other people can reach, set CLIPFORGE_ACCOUNTS=1 in .env.\n",
+            flush=True,
+        )
+    if config.env("CLIPFORGE_AUTO_RELOAD") == "1":
+        uvicorn.run(
+            "app.server:app",
+            host=config.HOST,
+            port=config.PORT,
+            log_level="warning",
+            backlog=4096,
+            reload=True,
+            reload_dirs=[str(config.ROOT / "app")],
+            reload_includes=["*.py"],
+            proxy_headers=_trust_proxy(),
+            forwarded_allow_ips=list(_PROXY_CIDRS),
+        )
+        return
+    uvicorn.run(
+        app,
+        host=config.HOST,
+        port=config.PORT,
+        log_level="warning",
+        backlog=4096,
+        proxy_headers=_trust_proxy(),
+        forwarded_allow_ips=list(_PROXY_CIDRS),
+    )
+
+
+if __name__ == "__main__":
+    main()
