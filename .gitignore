@@ -1,0 +1,77 @@
+# Environments & Secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.crt
+client_secret*.json
+
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+
+# Local Runtime Data, Media & Databases
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Logs & Temporary Runtime Files
+*.log
+*.err
+server.log
+server.err
+*server.log
+tmp/
+temp/
+
+# Python Caches & Packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+eggs/
+.eggs/
+*.egg-info/
+*.egg
+.installed.cfg
+pip-wheel-metadata/
+
+# Testing, Linting & Type Checking Caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# Frontend (ui/)
+node_modules/
+ui/dist/
+ui/.vite/
+*.tsbuildinfo
+
+# Editors & AI Assistant Workspaces
+.vscode/
+.idea/
+.claude/
+.kilo/
+claude/
+*.swp
+*.swo
+*~
+
+# OS Generated Files
+.DS_Store
+Thumbs.db
+desktop.ini
