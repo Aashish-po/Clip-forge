@@ -121,7 +121,7 @@ export default function App() {
       </div>
 
       {/* Job Selector */}
-      <div className="bg-[#121916] border border-[#26312D] rounded-lg p-6">
+      <div className="bg-[#121916] border border-line rounded-lg p-6">
         <form onSubmit={handleSubmit}>
           <div className="flex gap-3">
             <input
@@ -130,19 +130,23 @@ export default function App() {
               value={jobInput}
               onChange={(e) => setJobInput(e.target.value)}
               placeholder="Enter job ID or paste URL..."
-              className="flex-1 bg-[#0B100E] border border-[#657770] rounded-md px-4 py-2 text-sm text-[#EAF0ED] placeholder-[#8A9A94] focus:outline-none focus:border-[#17C37B]"
+              className="flex-1 bg-[#0B100E] border border-line rounded-md px-4 py-2 text-sm text-[#EAF0ED] placeholder-[#8A9A94] focus:outline-none focus:border-line"
             />
             <button
               type="submit"
               disabled={loading || !jobInput.trim()}
-              className="bg-[#17C37B] hover:bg-[#2FD38C] text-[#07110C] font-semibold px-5 py-2 rounded-md text-sm transition-colors disabled:opacity-50"
+              className="bg-primary-400 hover:bg-[#2FD38C] text-ink font-semibold px-5 py-2 rounded-md text-sm transition-colors disabled:opacity-50"
             >
               {loading ? "Loading..." : "Load"}
             </button>
           </div>
-          {error && <p className="text-xs text-[#F2555A] mt-2">{error}</p>}
+          {error && (
+            <p className="text-xs text-danger mt-2">{error}</p>
+          )}
           {statusNote && !error && (
-            <p className="text-xs text-[#17C37B] mt-2">{statusNote}</p>
+            <p className="text-xs text-primary-400 mt-2">
+              {statusNote}
+            </p>
           )}
         </form>
       </div>
@@ -150,16 +154,16 @@ export default function App() {
       {/* Timeline, Transcript & Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left: Timeline */}
-        <div className="lg:col-span-1 bg-[#121916] border border-[#26312D] rounded-lg h-125 flex flex-col justify-between overflow-hidden">
+        <div className="lg:col-span-1 bg-[#121916] border border-line rounded-lg h-125 flex flex-col justify-between overflow-hidden">
           <div className="flex flex-col min-h-0 flex-1">
-            <div className="p-4 border-b border-[#26312D] flex items-center justify-between">
+            <div className="p-4 border-b border-line flex items-center justify-between">
               <span className="text-sm font-medium text-[#EAF0ED]">
                 Timeline
               </span>
               <span className="text-xs text-[#8A9A94]">{durationLabel}</span>
             </div>
             <div className="h-44 bg-[#1A2320] relative shrink-0">
-              <div className="h-full w-full bg-linear-to-b from-[#17C37B]/30 to-transparent" />
+              <div className="h-full w-full bg-linear-(--highlight-lime) from-(--primary-500)/30 to-transparent" />
             </div>
             <div className="p-3 overflow-y-auto space-y-2 flex-1">
               {clips.length === 0 ? (
@@ -168,7 +172,7 @@ export default function App() {
                 clips.map((c) => (
                   <div
                     key={c.id}
-                    className="p-2.5 rounded-md bg-[#0B100E] border border-[#26312D] text-xs"
+                    className="p-2.5 rounded-md bg-[#0B100E] border border-line text-xs"
                   >
                     <p className="font-medium text-[#EAF0ED] truncate">
                       {c.title || c.hook || c.id}
@@ -181,11 +185,11 @@ export default function App() {
               )}
             </div>
           </div>
-          <div className="p-4 border-t border-[#26312D]">
+          <div className="p-4 border-t border-line">
             <button
               type="button"
               onClick={handleAddClip}
-              className="w-full bg-[#17C37B] text-[#07110C] font-semibold py-2 rounded-md hover:bg-[#2FD38C] text-sm transition-colors"
+              className="w-full bg-primary-400 text-ink font-semibold py-2 rounded-md hover:bg-[#2FD38C] text-sm transition-colors"
             >
               Add Clip
             </button>
@@ -193,8 +197,8 @@ export default function App() {
         </div>
 
         {/* Middle: Transcript */}
-        <div className="lg:col-span-1 bg-[#121916] border border-[#26312D] rounded-lg overflow-hidden">
-          <div className="p-4 border-b border-[#26312D] flex items-center justify-between">
+        <div className="lg:col-span-1 bg-[#121916] border border-line rounded-lg overflow-hidden">
+          <div className="p-4 border-b border-line flex items-center justify-between">
             <span className="text-sm font-medium text-[#EAF0ED]">
               Transcript
             </span>
@@ -208,7 +212,7 @@ export default function App() {
             {transcriptLines.map((line, idx) => (
               <div
                 key={`${line.start}-${idx}`}
-                className="p-3 bg-[#0B100E] rounded-md cursor-pointer hover:bg-[#17C37B]/20 transition-colors"
+                className="p-3 bg-[#0B100E] rounded-md cursor-pointer hover:bg-(--primary-400)/20 transition-colors"
               >
                 <span className="font-medium text-[#EAF0ED] mr-2">
                   {formatTimestamp(line.start)}
@@ -220,8 +224,8 @@ export default function App() {
         </div>
 
         {/* Right: Preview / Actions */}
-        <div className="lg:col-span-1 bg-[#121916] border border-[#26312D] rounded-lg overflow-hidden">
-          <div className="p-4 border-b border-[#26312D] flex items-center justify-between">
+        <div className="lg:col-span-1 bg-[#121916] border border-line rounded-lg overflow-hidden">
+          <div className="p-4 border-b border-line flex items-center justify-between">
             <span className="text-sm font-medium text-[#EAF0ED]">Preview</span>
             <span className="text-xs text-[#8A9A94]">{aspectRatio}</span>
           </div>
@@ -240,8 +244,8 @@ export default function App() {
                   onClick={() => setAspectRatio("9:16")}
                   className={`flex-1 flex items-center justify-center py-2 rounded-md border text-sm font-medium transition-colors ${
                     aspectRatio === "9:16"
-                      ? "border-[#17C37B] bg-[#17C37B] text-[#07110C]"
-                      : "border-[#657770] bg-transparent text-[#EAF0ED]"
+                      ? "border-line bg-primary-400 text-ink"
+                      : "border-line bg-transparent text-[#EAF0ED]"
                   }`}
                 >
                   9:16
@@ -251,8 +255,8 @@ export default function App() {
                   onClick={() => setAspectRatio("1:1")}
                   className={`flex-1 flex items-center justify-center py-2 rounded-md border text-sm font-medium transition-colors ${
                     aspectRatio === "1:1"
-                      ? "border-[#17C37B] bg-[#17C37B] text-[#07110C]"
-                      : "border-[#657770] bg-transparent text-[#EAF0ED]"
+                      ? "border-line bg-primary-400 text-ink"
+                      : "border-line bg-transparent text-[#EAF0ED]"
                   }`}
                 >
                   1:1
@@ -268,7 +272,7 @@ export default function App() {
                   id="autoreframe"
                   checked={autoReframe}
                   onChange={(e) => setAutoReframe(e.target.checked)}
-                  className="w-4 h-4 mt-0.5 rounded bg-[#0B100E] border border-[#657770] cursor-pointer accent-[#17C37B]"
+                  className="w-4 h-4 mt-0.5 rounded bg-[#0B100E] border border-line cursor-pointer accent-[#17C37B]"
                 />
                 <label
                   htmlFor="autoreframe"
@@ -294,7 +298,7 @@ export default function App() {
                 id="captions-select"
                 value={captions}
                 onChange={(e) => setCaptions(e.target.value)}
-                className="w-full bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#17C37B]"
+                className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line"
               >
                 <option value="Auto-generated">Auto-generated</option>
                 <option value="Custom">Custom</option>
@@ -317,12 +321,12 @@ export default function App() {
                   value={brandName}
                   onChange={(e) => setBrandName(e.target.value)}
                   placeholder="Brand name"
-                  className="flex-1 bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] placeholder-[#8A9A94] focus:outline-none focus:border-[#17C37B]"
+                  className="flex-1 bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] placeholder-[#8A9A94] focus:outline-none focus:border-line"
                 />
                 <button
                   type="button"
                   onClick={handleApplyBranding}
-                  className="bg-[#17C37B] text-[#07110C] py-2 px-4 rounded-md text-sm font-medium hover:bg-[#2FD38C] transition-colors"
+                  className="bg-primary-400 text-ink py-2 px-4 rounded-md text-sm font-medium hover:bg-[#2FD38C] transition-colors"
                 >
                   Apply
                 </button>
@@ -336,7 +340,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleExportClip}
-              className="w-full bg-[#F0A93B] text-[#07110C] font-semibold py-3 rounded-md hover:bg-[#E6B251] text-sm transition-colors"
+              className="w-full bg-[#F0A93B] text-ink font-semibold py-3 rounded-md hover:bg-[#E6B251] text-sm transition-colors"
             >
               Export Clip
             </button>

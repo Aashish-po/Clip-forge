@@ -1,10 +1,29 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-line-input: var(--border-input);
+  --color-fg: var(--text-primary);
+  --color-fg-secondary: var(--text-secondary);
+  --color-fg-muted: var(--text-muted);
+  --color-ink: var(--ink);
+  --color-primary-500: var(--primary-500);
+  --color-primary-400: var(--primary-400);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-lime: var(--highlight-lime);
+  --color-amber: var(--accent-amber);
+  --color-danger: var(--danger);
+}
+
 :root {
   color-scheme: dark;
 }
 body {
-  background: #0b100e;
+  background: var(--bg);
   font-family:
     ui-sans-serif,
     system-ui,

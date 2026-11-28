@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0B100E" />
+    <meta name="theme-color" content="#070a08" />
     <meta name="description"
         content="ClipGrid turns long-form content into publishable short-form videos with AI-assisted workflows." />
     <link rel="canonical" href="https://clipgrid.example.com/" />
@@ -18,13 +18,22 @@
     <meta name="twitter:title" content="ClipGrid" />
     <meta name="twitter:description"
         content="ClipGrid turns long-form content into publishable short-form videos with AI-assisted workflows." />
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <title>ClipGrid</title>
+    <link rel="icon" type="image/svg+xml" href="./public/favicon.svg" />
+    <title>Clip Grid</title>
+    <script type="module" src="./src/main.tsx"></script>
 </head>
 
 <body>
     <div id="root"></div>
-    <script type="module" src="./src/main.tsx"></script>
+    <script>
+        function initApp() {
+            const root = document.getElementById("root");
+            if (root) {
+                root.setAttribute("data-page", "app");
+            }
+        }
+        initApp();
+    </script>
 </body>
 
 </html>

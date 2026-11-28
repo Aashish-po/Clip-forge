@@ -49,7 +49,7 @@ export default function Legal({ page }: LegalProps) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0B100E] flex items-center justify-center p-4">
+      <div className="min-h-screen bg-bg flex items-center justify-center p-4">
         <div className="w-full max-w-3xl animate-pulse space-y-4">
           <div className="h-8 bg-[#1A2320] rounded w-3/4" />
           <div className="h-4 bg-[#1A2320] rounded w-full" />
@@ -62,13 +62,13 @@ export default function Legal({ page }: LegalProps) {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-[#0B100E] flex items-center justify-center p-4">
-        <div className="w-full max-w-3xl bg-[#121916] rounded-xl border border-[#26312D] p-8 space-y-4">
-          <h2 className="text-2xl font-bold text-[#F2555A]">Error</h2>
+      <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+        <div className="w-full max-w-3xl bg-[#121916] rounded-xl border border-line p-8 space-y-4">
+          <h2 className="text-2xl font-bold text-danger">Error</h2>
           <p className="text-[#B7C4BE]">{error}</p>
           <Link
             to="/"
-            className="inline-block text-sm text-[#17C37B] hover:underline"
+            className="inline-block text-sm text-primary-400 hover:underline"
           >
             ← Back to ClipGrid
           </Link>
@@ -86,7 +86,7 @@ export default function Legal({ page }: LegalProps) {
   return (
     <div className="min-h-screen bg-[#0B100E] py-12 px-4">
       <div className="max-w-3xl mx-auto">
-        <article className="bg-[#121916] rounded-xl border border-[#26312D] p-8 md:p-12">
+        <article className="bg-[#121916] rounded-xl border border-line p-8 md:p-12">
           <header className="mb-8">
             <h1 className="text-3xl md:text-4xl font-bold text-[#EAF0ED] mb-4">
               {meta.title}
@@ -103,8 +103,8 @@ export default function Legal({ page }: LegalProps) {
             <p>This agreement is governed by {governingLaw}.</p>
           </div>
 
-          <footer className="mt-10 pt-8 border-t border-[#26312D] text-sm text-[#8A9A94] flex flex-wrap items-center justify-between gap-4">
-            <Link to="/" className="text-[#17C37B] hover:underline">
+          <footer className="mt-10 pt-8 border-t border-line text-sm text-[#8A9A94] flex flex-wrap items-center justify-between gap-4">
+            <Link to="/" className="text-primary-400 hover:underline">
               ← Back to ClipGrid
             </Link>
             <div className="flex items-center gap-4">

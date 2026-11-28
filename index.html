@@ -10,6 +10,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="icon" type="image/svg+xml" href="./ui/public/favicon.svg" />
     <link
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
         rel="stylesheet">
@@ -50,6 +51,7 @@
 
         .gradient-text {
             background: linear-gradient(135deg, #17C37B 0%, #B9E15B 100%);
+            background-clip: text;
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
         }
@@ -72,7 +74,7 @@
             <a href="#" class="flex items-center gap-3 group">
                 <svg class="w-9 h-9 transition-transform duration-300 group-hover:scale-105" viewBox="0 0 220 220"
                     aria-labelledby="t" role="img">
-                    <title id="t">ClipGrid</title>
+                    <title id="t">Clip Grid</title>
                     <defs>
                         <linearGradient id="fg" gradientUnits="userSpaceOnUse" x1="48" y1="184" x2="206" y2="32">
                             <stop offset="0" stop-color="#16A35F" />
@@ -96,7 +98,7 @@
                             fill="url(#fs)" />
                     </g>
                 </svg>
-                <span class="font-extrabold text-xl tracking-tight">Clip<span class="gradient-text">Forge</span></span>
+                <span class="font-extrabold text-xl tracking-tight">Clip<span class="gradient-text">Grid</span></span>
             </a>
 
             <nav class="hidden md:flex items-center gap-8 text-sm font-medium text-[#B7C4BE]">

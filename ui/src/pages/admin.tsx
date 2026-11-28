@@ -162,7 +162,7 @@ export default function Admin() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B100E] text-[#EAF0ED] p-6">
+    <div className="min-h-screen bg-bg text-fg p-6">
       <div className="max-w-6xl mx-auto space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -178,13 +178,13 @@ export default function Admin() {
               type="button"
               onClick={() => void loadAdminData()}
               disabled={loading}
-              className="px-4 py-2 rounded-lg bg-[#121916] border border-[#26312D] text-sm text-[#EAF0ED] hover:border-[#17C37B] transition-colors disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-[#121916] border border-line text-sm text-[#EAF0ED] hover:border-line transition-colors disabled:opacity-50"
             >
               Refresh
             </button>
             <Link
               to="/app"
-              className="px-4 py-2 rounded-lg bg-[#17C37B] text-[#07110C] text-sm font-semibold hover:bg-[#2FD38C] transition-colors"
+              className="px-4 py-2 rounded-lg bg-primary-400 text-ink text-sm font-semibold hover:bg-[#2FD38C] transition-colors"
             >
               Back to App
             </Link>
@@ -192,13 +192,13 @@ export default function Admin() {
         </div>
 
         {error && (
-          <div className="bg-[#2A1315] border border-[#4A2024] text-[#F2555A] rounded-lg p-4 text-sm">
+          <div className="bg-danger border border-line text-danger rounded-lg p-4 text-sm">
             {error}
           </div>
         )}
 
         {notice && (
-          <div className="bg-[#10241B] border border-[#1E4634] text-[#17C37B] rounded-lg p-4 text-sm">
+          <div className="bg-primary-400 border border-line text-primary-400 rounded-lg p-4 text-sm">
             {notice}
           </div>
         )}
@@ -209,7 +209,7 @@ export default function Admin() {
             {Object.entries(stats).map(([k, v]) => (
               <div
                 key={k}
-                className="bg-[#121916] border border-[#26312D] rounded-xl p-4"
+                className="bg-[#121916] border border-line rounded-xl p-4"
               >
                 <p className="text-xs text-[#8A9A94] uppercase tracking-wider">
                   {k.replace(/_/g, " ")}
@@ -223,7 +223,7 @@ export default function Admin() {
         )}
 
         {/* Users Section */}
-        <section className="bg-[#121916] border border-[#26312D] rounded-xl p-6 space-y-4">
+        <section className="bg-[#121916] border border-line rounded-xl p-6 space-y-4">
           <h2 className="text-lg font-semibold text-[#EAF0ED]">Accounts</h2>
 
           {loading ? (
@@ -234,7 +234,7 @@ export default function Admin() {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
-                  <tr className="border-b border-[#26312D] text-xs text-[#8A9A94]">
+                  <tr className="border-b border-line text-xs text-[#8A9A94]">
                     <th className="py-2.5 pr-4">User</th>
                     <th className="py-2.5 px-4">Role</th>
                     <th className="py-2.5 px-4">Status</th>
@@ -260,8 +260,8 @@ export default function Admin() {
                         <span
                           className={`px-2 py-0.5 rounded ${
                             u.disabled
-                              ? "bg-[#2A1315] text-[#F2555A]"
-                              : "bg-[#10241B] text-[#17C37B]"
+                              ? "bg-danger text-danger"
+                              : "bg-primary-400 text-primary-400"
                           }`}
                         >
                           {u.disabled ? "Disabled" : "Active"}
@@ -273,7 +273,7 @@ export default function Admin() {
                             type="button"
                             disabled={busyKey === `disable:${u.id}`}
                             onClick={() => void handleToggleDisabled(u)}
-                            className="px-3 py-1.5 rounded-md bg-[#1A2320] border border-[#26312D] text-xs text-[#EAF0ED] hover:border-[#17C37B] disabled:opacity-50"
+                            className="px-3 py-1.5 rounded-md bg-[#1A2320] border border-line text-xs text-[#EAF0ED] hover:border-line disabled:opacity-50"
                           >
                             {u.disabled ? "Enable" : "Disable"}
                           </button>
@@ -288,13 +288,13 @@ export default function Admin() {
                                 [u.id]: e.target.value,
                               }))
                             }
-                            className="w-40 px-2.5 py-1.5 rounded-md bg-[#0B100E] border border-[#26312D] text-xs text-[#EAF0ED] placeholder-[#8A9A94]"
+                            className="w-40 px-2.5 py-1.5 rounded-md bg-bg border border-line text-xs text-fg placeholder-fg-secondary"
                           />
                           <button
                             type="button"
                             disabled={busyKey === `delete:${u.id}`}
                             onClick={() => void handleDeleteUser(u)}
-                            className="px-3 py-1.5 rounded-md bg-[#2A1315] border border-[#4A2024] text-xs text-[#F2555A] hover:bg-[#3A181B] disabled:opacity-50"
+                            className="px-3 py-1.5 rounded-md bg-danger border border-line text-xs text-danger hover:bg-[#3A181B] disabled:opacity-50"
                           >
                             Delete
                           </button>
@@ -310,7 +310,7 @@ export default function Admin() {
 
         {/* Storage & Speech Models Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <section className="bg-[#121916] border border-[#26312D] rounded-xl p-6 space-y-3">
+          <section className="bg-[#121916] border border-line rounded-xl p-6 space-y-3">
             <h2 className="text-lg font-semibold text-[#EAF0ED]">Storage</h2>
             {storageInfo ? (
               <div className="space-y-1.5 text-sm text-[#B7C4BE]">
@@ -340,7 +340,7 @@ export default function Admin() {
             )}
           </section>
 
-          <section className="bg-[#121916] border border-[#26312D] rounded-xl p-6 space-y-4">
+          <section className="bg-[#121916] border border-line rounded-xl p-6 space-y-4">
             <h2 className="text-lg font-semibold text-[#EAF0ED]">
               Speech Models
             </h2>
@@ -353,7 +353,7 @@ export default function Admin() {
                 {speechModels.map((m) => (
                   <div
                     key={m.lang}
-                    className="flex items-center justify-between gap-3 bg-[#0B100E] border border-[#26312D] rounded-lg px-4 py-2.5 text-sm"
+                    className="flex items-center justify-between gap-3 bg-bg border border-line rounded-lg px-4 py-2.5 text-sm"
                   >
                     <div>
                       <span className="font-medium text-[#EAF0ED] uppercase">
@@ -368,7 +368,7 @@ export default function Admin() {
                         type="button"
                         disabled={busyKey === `install:${m.lang}`}
                         onClick={() => void handleInstallSpeech(m.lang)}
-                        className="px-3 py-1 rounded bg-[#17C37B] text-[#07110C] text-xs font-semibold hover:bg-[#2FD38C] disabled:opacity-50"
+                        className="px-3 py-1 rounded bg-primary-400 text-ink text-xs font-semibold hover:bg-[#2FD38C] disabled:opacity-50"
                       >
                         Install
                       </button>
@@ -376,7 +376,7 @@ export default function Admin() {
                         type="button"
                         disabled={busyKey === `uninstall:${m.lang}`}
                         onClick={() => void handleUninstallSpeech(m.lang)}
-                        className="px-3 py-1 rounded bg-[#1A2320] border border-[#26312D] text-xs text-[#EAF0ED] hover:border-[#F2555A] disabled:opacity-50"
+                        className="px-3 py-1 rounded bg-[#1A2320] border border-line text-xs text-[#EAF0ED] hover:border-line disabled:opacity-50"
                       >
                         Remove
                       </button>

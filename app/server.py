@@ -181,6 +181,7 @@ class Gate:
         send: Callable[[Any], Any],
     ) -> None:
         if scope["type"] != "http":
+            await self.inner(scope, receive, send)
             return
 
         req = Request(scope)
@@ -2160,6 +2161,7 @@ app: Any = Gate(fastapi_app)
 
 
 def main() -> None:
+    db.init()
     print(f"\n  ClipGrid is running:  {config.PUBLIC_URL}\n")
     if not config.ACCOUNTS and (
         config.HTTPS or config.HOST not in ("127.0.0.1", "localhost", "::1")

@@ -133,7 +133,7 @@ export default function AutopilotPage() {
 
   if (loading) {
     return (
-      <div className="p-10 text-sm text-[#8A9A94]">Loading autopilot...</div>
+      <div className="p-10 text-sm text-fg-muted">Loading autopilot...</div>
     );
   }
 
@@ -154,24 +154,24 @@ export default function AutopilotPage() {
             setErrorMessage("");
             setShowScheduleModal(true);
           }}
-          className="bg-[#17C37B] hover:bg-[#2FD38C] text-[#07110C] font-semibold px-5 py-2 rounded-md text-sm transition-colors"
+          className="bg-primary-400 hover:bg-[#2FD38C] text-ink font-semibold px-5 py-2 rounded-md text-sm transition-colors"
         >
           + Schedule New Post
         </button>
       </div>
 
       {errorMessage && !showScheduleModal && (
-        <div className="bg-[#2A1315] border border-[#4A2024] text-[#F2555A] rounded-lg px-4 py-3 text-sm">
+        <div className="bg-danger border border-line text-danger rounded-lg px-4 py-3 text-sm">
           {errorMessage}
         </div>
       )}
 
-      <div className="bg-[#121916] border border-[#26312D] rounded-lg p-6">
+      <div className="bg-[#121916] border border-line rounded-lg p-6">
         <h3 className="text-xl font-bold tracking-tight text-[#EAF0ED] mb-4">
           Content Calendar
         </h3>
         {sortedDates.length === 0 ? (
-          <div className="p-10 text-center bg-[#0B100E] rounded-xl border border-dashed border-[#26312D] mt-4">
+          <div className="p-10 text-center bg-[#0B100E] rounded-xl border border-dashed border-line mt-4">
             <h4 className="text-lg font-semibold text-[#EAF0ED] mb-2">
               No scheduled posts
             </h4>
@@ -202,7 +202,7 @@ export default function AutopilotPage() {
                       return (
                         <div
                           key={item.id}
-                          className="bg-[#0B100E] border border-[#26312D] rounded-lg p-4 flex flex-col justify-between"
+                          className="bg-[#0B100E] border border-line rounded-lg p-4 flex flex-col justify-between"
                         >
                           <div>
                             <div className="flex items-center justify-between text-xs text-[#8A9A94] mb-1">
@@ -226,7 +226,7 @@ export default function AutopilotPage() {
                               type="button"
                               onClick={() => void handleCancelSchedule(item.id)}
                               disabled={actionLoading === `cancel-${item.id}`}
-                              className="text-[#F2555A] text-sm hover:text-[#FF7B7F] disabled:opacity-50"
+                              className="text-danger text-sm hover:text-[#FF7B7F] disabled:opacity-50"
                             >
                               {actionLoading === `cancel-${item.id}`
                                 ? "Cancelling..."
@@ -246,7 +246,7 @@ export default function AutopilotPage() {
 
       {showScheduleModal && (
         <div className="fixed inset-0 bg-black/75 flex items-center justify-center z-50">
-          <div className="bg-[#121916] border border-[#26312D] rounded-lg p-8 w-full max-w-md">
+          <div className="bg-[#121916] border border-line rounded-lg p-8 w-full max-w-md">
             <h3 className="text-xl font-bold tracking-tight text-[#EAF0ED] mb-6">
               Schedule New Post
             </h3>
@@ -265,7 +265,7 @@ export default function AutopilotPage() {
                   onChange={(e) =>
                     setNewItem({ ...newItem, title: e.target.value })
                   }
-                  className="w-full bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#17C37B]"
+                  className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line"
                   required
                 />
               </div>
@@ -285,7 +285,7 @@ export default function AutopilotPage() {
                       platform: e.target.value as Platform,
                     })
                   }
-                  className="w-full bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#17C37B]"
+                  className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line"
                   required
                 >
                   <option value="youtube">YouTube</option>
@@ -307,25 +307,25 @@ export default function AutopilotPage() {
                   onChange={(e) =>
                     setNewItem({ ...newItem, scheduledTime: e.target.value })
                   }
-                  className="w-full bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#17C37B]"
+                  className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line"
                   required
                 />
               </div>
               {errorMessage && (
-                <p className="text-xs text-[#F2555A]">{errorMessage}</p>
+                <p className="text-xs text-danger">{errorMessage}</p>
               )}
               <div className="flex justify-end gap-3 mt-6">
                 <button
                   type="button"
                   onClick={() => setShowScheduleModal(false)}
-                  className="px-4 py-2 text-sm font-medium rounded-md text-[#EAF0ED] border border-[#657770] hover:bg-[#26312D]"
+                  className="px-4 py-2 text-sm font-medium rounded-md text-[#EAF0ED] border border-line hover:bg-[#26312D]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={actionLoading === "schedule"}
-                  className="bg-[#17C37B] hover:bg-[#2FD38C] text-[#07110C] font-semibold px-5 py-2 rounded-md text-sm transition-colors disabled:opacity-50"
+                  className="bg-primary-400 hover:bg-[#2FD38C] text-ink font-semibold px-5 py-2 rounded-md text-sm transition-colors disabled:opacity-50"
                 >
                   {actionLoading === "schedule" ? "Scheduling..." : "Schedule"}
                 </button>

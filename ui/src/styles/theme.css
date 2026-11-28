@@ -1,14 +1,14 @@
 /* ClipGrid design tokens and base elements.
-   Palette: electric-blue primary, restrained lime, warm amber, deep charcoal neutrals.
+   Palette: emerald primary, muted lime accent, warm amber, deep charcoal neutrals.
    Depth comes from lightness steps, never shadows. */
 
 :root {
   color-scheme: dark;
 
   /* Neutrals */
-  --bg: #080c0a;
-  --surface-1: #0f1412;
-  --surface-2: #1a2320;
+  --bg: #070a08;
+  --surface-1: #0a0d0b;
+  --surface-2: #121916;
   --border: #26312d;
   --border-input: #657770;
   --text-primary: #eaf0ed;
@@ -17,13 +17,13 @@
   --ink: #07110c;
 
   /* Brand */
-  --primary-500: #00c0ff;
-  --primary-hover: #26cfff;
-  --primary-pressed: #0099cc;
-  --primary-400: #00a3d6;
+  --primary-500: #10b981;
+  --primary-hover: #22c55e;
+  --primary-pressed: #059669;
+  --primary-400: #34d399;
   --highlight-lime: #b9e15b;
   --accent-amber: #f0a93b;
-  --brand-gradient: linear-gradient(135deg, #00c0ff, #b9e15b);
+  --brand-gradient: linear-gradient(135deg, #10b981, #22c55e);
 
   /* Semantic */
   --danger: #f2555a;

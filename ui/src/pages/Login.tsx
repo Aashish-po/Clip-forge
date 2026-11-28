@@ -29,7 +29,7 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-[#0B100E] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#121916] rounded-xl border border-[#26312D] p-8">
+      <div className="w-full max-w-md bg-[#121916] rounded-xl border border-line p-8">
         <h2 className="text-2xl font-bold text-[#EAF0ED] mb-6 text-center">
           Sign in to ClipGrid
         </h2>
@@ -49,7 +49,7 @@ export default function Login() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-4 py-2.5 bg-[#0B100E] border border-[#26312D] rounded-lg text-[#EAF0ED] placeholder-[#8A9A94] focus:outline-none focus:ring-2 focus:ring-[#17C37B] focus:border-transparent transition"
+              className="w-full px-4 py-2.5 bg-[#0B100E] border border-line rounded-lg text-[#EAF0ED] placeholder-[#8A9A94] focus:outline-none focus:ring-2 focus:ring-[#17C37B] focus:border-transparent transition"
             />
           </div>
           <div>
@@ -66,12 +66,12 @@ export default function Login() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-4 py-2.5 bg-[#0B100E] border border-[#26312D] rounded-lg text-[#EAF0ED] placeholder-[#8A9A94] focus:outline-none focus:ring-2 focus:ring-[#17C37B] focus:border-transparent transition"
+              className="w-full px-4 py-2.5 bg-[#0B100E] border border-line rounded-lg text-[#EAF0ED] placeholder-[#8A9A94] focus:outline-none focus:ring-2 focus:ring-[#17C37B] focus:border-transparent transition"
             />
           </div>
 
           {error && (
-            <div className="text-sm text-[#F2555A] bg-[#2A1315] border border-[#4A2024] rounded-lg p-3">
+            <div className="text-sm text-danger bg-danger border border-line rounded-lg p-3">
               {error}
             </div>
           )}
@@ -79,7 +79,7 @@ export default function Login() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 px-4 bg-[#17C37B] text-[#07110C] font-semibold rounded-lg hover:bg-[#B9E15B] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="w-full py-2.5 px-4 bg-primary-400 text-ink font-semibold rounded-lg hover:bg-[#B9E15B] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? "Signing in..." : "Sign in"}
           </button>
@@ -89,13 +89,13 @@ export default function Login() {
           Don&apos;t have an account?{" "}
           <Link
             to="/signup"
-            className="text-[#17C37B] hover:underline font-medium"
+            className="text-primary-400 hover:underline font-medium"
           >
             Sign up
           </Link>
         </div>
         <div className="mt-2 text-center text-sm text-[#8A9A94]">
-          <Link to="/reset" className="text-[#17C37B] hover:underline">
+          <Link to="/reset" className="text-primary-400 hover:underline">
             Forgot password?
           </Link>
         </div>

@@ -167,9 +167,9 @@ export default function Dashboard() {
       />
 
       {dragActive && (
-        <div className="fixed inset-0 z-50 bg-[#00c0ff]/10 border border-[#00c0ff]/50 rounded-[14px] flex items-center justify-center pointer-events-none">
-          <div className="bg-[#0B100E]/95 border border-[#00c0ff] rounded-[14px] p-8 text-center backdrop-blur-sm">
-            <div className="text-[#00c0ff] font-medium text-lg mb-2">
+        <div className="fixed inset-0 z-50 bg-(--primary-500)/10 border border-(--border)/50 rounded-[14px] flex items-center justify-center pointer-events-none">
+          <div className="bg-[#0B100E]/95 border border-line rounded-[14px] p-8 text-center backdrop-blur-sm">
+            <div className="text-primary-500 font-medium text-lg mb-2">
               Drop video file here
             </div>
             <p className="text-[#B7C4BE] text-sm">mp4, mov, mkv, webm</p>
@@ -177,7 +177,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      <section className="bg-[#121916] border border-[#26312D] rounded-[18px] p-8 md:p-12 text-center space-y-6">
+      <section className="bg-[#121916] border border-line rounded-[18px] p-8 md:p-12 text-center space-y-6">
         <div className="space-y-2">
           <h1 className="text-3xl font-bold text-[#EAF0ED] tracking-tight">
             Create AI-Powered Clips in Minutes
@@ -200,16 +200,18 @@ export default function Dashboard() {
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="Paste YouTube, Twitch, or Video Link"
-              className="w-full px-5 py-4 rounded-[12px] bg-[#0B100E] border border-[#657770] text-[#EAF0ED] text-base placeholder-[#8A9A94] focus:outline-none focus:border-[#00c0ff] transition-colors"
+              className="w-full px-5 py-4 rounded-xl bg-[#0B100E] border border-line text-[#EAF0ED] text-base placeholder-[#8A9A94] focus:outline-none focus:border-line transition-colors"
             />
             {error && (
-              <p className="text-left text-xs text-[#F2555A] mt-1">{error}</p>
+              <p className="text-left text-xs text-danger mt-1">
+                {error}
+              </p>
             )}
           </div>
           <button
             type="submit"
             disabled={loading || !url.trim()}
-            className="bg-[#00c0ff] hover:bg-[#26cfff] text-[#07110C] font-semibold px-8 py-4 rounded-[12px] text-base transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+            className="bg-primary-500 hover:bg-primary-hover text-ink font-semibold px-8 py-4 rounded-xl text-base transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
           >
             {loading ? "Ingesting…" : "Ingest & Clip"}
           </button>
@@ -218,7 +220,7 @@ export default function Dashboard() {
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="text-xs text-[#8A9A94] hover:text-[#B7C4BE] underline decoration-[#26312D] hover:decoration-[#00c0ff] transition-colors"
+          className="text-xs text-fg-muted hover:text-fg-secondary underline decoration-line hover:decoration-primary-400 transition-colors"
         >
           Or drag &amp; drop / choose a video file
         </button>
@@ -232,7 +234,7 @@ export default function Dashboard() {
           {jobs.length > 0 && (
             <Link
               to="/app/library"
-              className="text-sm text-[#00c0ff] hover:underline"
+              className="text-sm text-primary-400 hover:underline"
             >
               View Library →
             </Link>
@@ -240,7 +242,7 @@ export default function Dashboard() {
         </div>
 
         {jobs.length === 0 ? (
-          <div className="bg-[#121916] border border-[#26312D] rounded-[12px] p-10 text-center">
+          <div className="bg-[#121916] border border-line rounded-xl p-10 text-center">
             <div className="w-10 h-10 rounded-[10px] bg-[#1A2320] flex items-center justify-center mx-auto mb-4">
               <span className="text-[#B7C4BE]">📥</span>
             </div>
@@ -254,7 +256,7 @@ export default function Dashboard() {
             <button
               type="button"
               onClick={() => urlInputRef.current?.focus()}
-              className="inline-flex items-center gap-2 bg-[#00c0ff] text-[#07110C] font-semibold px-5 py-2.5 rounded-[10px] text-sm transition-colors hover:bg-[#26cfff]"
+              className="inline-flex items-center gap-2 bg-primary-500 text-ink font-semibold px-5 py-2.5 rounded-[10px] text-sm transition-colors hover:bg-primary-hover"
             >
               Paste a link
             </button>
@@ -264,7 +266,7 @@ export default function Dashboard() {
             {recentEntries.map((item) => (
               <div
                 key={item.id}
-                className="relative group bg-[#121916] border border-[#26312D] rounded-[12px] overflow-hidden aspect-square"
+                className="relative group bg-[#121916] border border-line rounded-xl overflow-hidden aspect-square"
               >
                 <img
                   src={item.thumb}
@@ -278,7 +280,7 @@ export default function Dashboard() {
                   <div className="absolute top-2 left-2 flex items-center gap-1 px-2 py-1 rounded-md bg-black/60 backdrop-blur-sm">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        item.isReady ? "bg-[#00c0ff]" : "bg-[#f0a93b]"
+                        item.isReady ? "bg-primary-500" : "bg-[#f0a93b]"
                       }`}
                     />
                     <span className="text-[10px] font-medium text-[#EAF0ED]">

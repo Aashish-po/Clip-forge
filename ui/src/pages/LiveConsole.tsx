@@ -161,10 +161,10 @@ export default function LiveConsole({ jid }: LiveCardProps) {
 
   const clip30Class = !canClip30
     ? "bg-[#1A2320] text-[#657770] cursor-not-allowed"
-    : "bg-[#17C37B] text-[#07110C] hover:bg-[#2FD38C] cursor-pointer";
+    : "bg-primary-400 text-ink hover:bg-[#2FD38C] cursor-pointer";
   const clip60Class = !canClip60
     ? "bg-[#1A2320] text-[#657770] cursor-not-allowed"
-    : "bg-[#17C37B] text-[#07110C] hover:bg-[#2FD38C] cursor-pointer";
+    : "bg-primary-400 text-ink hover:bg-[#2FD38C] cursor-pointer";
 
   return (
     <div className="max-w-6xl mx-auto space-y-8">
@@ -180,22 +180,22 @@ export default function LiveConsole({ jid }: LiveCardProps) {
       </div>
 
       {errorMsg && (
-        <div className="max-w-2xl mx-auto bg-[#2A1315] border border-[#4A2024] text-[#F2555A] rounded-lg px-4 py-3 text-sm">
+        <div className="max-w-2xl mx-auto bg-danger border border-line text-danger rounded-lg px-4 py-3 text-sm">
           {errorMsg}
         </div>
       )}
 
       {actionMsg && !errorMsg && (
-        <div className="max-w-2xl mx-auto bg-[#10241B] border border-[#1E4634] text-[#17C37B] rounded-lg px-4 py-3 text-sm">
+        <div className="max-w-2xl mx-auto bg-primary-400 border border-line text-primary-400 rounded-lg px-4 py-3 text-sm">
           {actionMsg}
         </div>
       )}
 
-      <div className="bg-[#121916] border border-[#26312D] rounded-lg p-6 max-w-2xl mx-auto space-y-5">
+      <div className="bg-[#121916] border border-line rounded-lg p-6 max-w-2xl mx-auto space-y-5">
         <div className="flex items-center justify-between">
           <div>
             <p className="text-sm text-[#8A9A94]">Elapsed</p>
-            <p className="text-3xl font-bold text-[#17C37B]">
+            <p className="text-3xl font-bold text-primary-400">
               {liveStatus.elapsed > 0 ? Math.round(liveStatus.elapsed) : "0"}s
             </p>
           </div>
@@ -215,7 +215,7 @@ export default function LiveConsole({ jid }: LiveCardProps) {
               return (
                 <div
                   key={i}
-                  className="flex-1 bg-[#17C37B] rounded-xs opacity-75"
+                  className="flex-1 bg-primary-400 rounded-xs opacity-75"
                   style={{ height: `${pct}%` }}
                 />
               );
@@ -231,7 +231,7 @@ export default function LiveConsole({ jid }: LiveCardProps) {
               return (
                 <div
                   key={i}
-                  className="flex-1 bg-[#17C37B] rounded-xs opacity-75"
+                  className="flex-1 bg-primary-400 rounded-xs opacity-75"
                   style={{ height: `${px}px` }}
                 />
               );
@@ -252,7 +252,7 @@ export default function LiveConsole({ jid }: LiveCardProps) {
             onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
               setAiEvery(Number(e.target.value));
             }}
-            className="bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#17C37B]"
+            className="bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line"
           >
             <option value={30}>Every 30s</option>
             <option value={60}>Every 60s</option>

@@ -175,19 +175,19 @@ export default function SettingsPage() {
   return (
     <div className="max-w-6xl mx-auto space-y-8">
       {errorMsg && (
-        <div className="bg-[#2A1315] border border-[#4A2024] text-[#F2555A] rounded-lg px-4 py-3 text-sm">
+        <div className="bg-danger border border-line text-danger rounded-lg px-4 py-3 text-sm">
           {errorMsg}
         </div>
       )}
 
       {statusMsg && !errorMsg && (
-        <div className="bg-[#10241B] border border-[#1E4634] text-[#17C37B] rounded-lg px-4 py-3 text-sm">
+        <div className="bg-primary-400 border border-line text-primary-400 rounded-lg px-4 py-3 text-sm">
           {statusMsg}
         </div>
       )}
 
       {/* Providers Section */}
-      <div className="bg-[#121916] border border-[#26312D] rounded-lg p-6 md:p-8">
+      <div className="bg-[#121916] border border-line rounded-lg p-6 md:p-8">
         <div className="flex items-center justify-between gap-4 mb-6">
           <div>
             <h2 className="text-2xl font-bold tracking-tight text-[#EAF0ED]">
@@ -204,7 +204,7 @@ export default function SettingsPage() {
               setErrorMsg("");
               setShowAddProvider(true);
             }}
-            className="bg-[#17C37B] hover:bg-[#2FD38C] text-[#07110C] font-semibold px-4 py-2 rounded-md text-sm transition-colors"
+            className="bg-primary-400 hover:bg-[#2FD38C] text-ink font-semibold px-4 py-2 rounded-md text-sm transition-colors"
           >
             + Add Provider
           </button>
@@ -219,11 +219,11 @@ export default function SettingsPage() {
               return (
                 <li
                   key={provider.id}
-                  className="flex flex-wrap items-center gap-3 px-4 py-3 bg-[#0B100E] rounded-lg border border-[#26312D]"
+                  className="flex flex-wrap items-center gap-3 px-4 py-3 bg-[#0B100E] rounded-lg border border-line"
                 >
                   <span
                     className={`font-medium ${
-                      provider.enabled ? "text-[#17C37B]" : "text-[#8A9A94]"
+                      provider.enabled ? "text-primary-400" : "text-[#8A9A94]"
                     }`}
                   >
                     {provider.name}
@@ -239,8 +239,8 @@ export default function SettingsPage() {
                       onClick={() => void handleToggleProvider(provider)}
                       className={`px-2.5 py-1 bg-transparent border rounded text-xs cursor-pointer disabled:opacity-50 ${
                         provider.enabled
-                          ? "border-[#26312D] text-[#B7C4BE] hover:border-[#657770]"
-                          : "border-[#17C37B] text-[#17C37B] hover:bg-[#17C37B]/10"
+                          ? "border-line text-[#B7C4BE] hover:border-line"
+                          : "border-line text-primary-400 hover:bg-(--primary-400)/10"
                       }`}
                     >
                       {provider.enabled ? "Disable" : "Enable"}
@@ -252,14 +252,14 @@ export default function SettingsPage() {
                           type="button"
                           disabled={busyAction === `delete:${provider.id}`}
                           onClick={() => void handleDeleteProvider(provider.id)}
-                          className="px-2.5 py-1 bg-[#2A1315] border border-[#F2555A] text-[#F2555A] rounded text-xs font-medium cursor-pointer disabled:opacity-50"
+                          className="px-2.5 py-1 bg-danger border border-line text-danger rounded text-xs font-medium cursor-pointer disabled:opacity-50"
                         >
                           Confirm
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="px-2.5 py-1 bg-transparent border border-[#26312D] text-[#8A9A94] rounded text-xs cursor-pointer"
+                          className="px-2.5 py-1 bg-transparent border border-line text-[#8A9A94] rounded text-xs cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -268,7 +268,7 @@ export default function SettingsPage() {
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(provider.id)}
-                        className="px-2.5 py-1 bg-transparent border border-[#F2555A]/60 text-[#F2555A] hover:border-[#F2555A] rounded text-xs cursor-pointer"
+                        className="px-2.5 py-1 bg-transparent border border-(--border)/60 text-danger hover:border-line rounded text-xs cursor-pointer"
                       >
                         Delete
                       </button>
@@ -281,7 +281,7 @@ export default function SettingsPage() {
         )}
 
         {showAddProvider && (
-          <div className="mt-6 bg-[#0B100E] border border-[#657770] rounded-lg p-6 max-w-md">
+          <div className="mt-6 bg-[#0B100E] border border-line rounded-lg p-6 max-w-md">
             <h3 className="text-xl font-bold tracking-tight text-[#EAF0ED] mb-4">
               Add New AI Provider
             </h3>
@@ -301,7 +301,7 @@ export default function SettingsPage() {
                     onChange={(e) =>
                       setNewProvider({ ...newProvider, id: e.target.value })
                     }
-                    className="w-full bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#00c0ff] transition-colors"
+                    className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors"
                     required
                   />
                   <small className="text-xs text-[#657770]">
@@ -322,7 +322,7 @@ export default function SettingsPage() {
                     onChange={(e) =>
                       setNewProvider({ ...newProvider, name: e.target.value })
                     }
-                    className="w-full bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#00c0ff] transition-colors"
+                    className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors"
                     required
                   />
                 </div>
@@ -343,7 +343,7 @@ export default function SettingsPage() {
                         api_key: e.target.value,
                       })
                     }
-                    className="w-full bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#00c0ff] transition-colors"
+                    className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors"
                     required
                   />
                   <small className="text-xs text-[#657770]">
@@ -366,7 +366,7 @@ export default function SettingsPage() {
                         enabled: e.target.value === "true",
                       })
                     }
-                    className="w-full bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#00c0ff] transition-colors"
+                    className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors"
                   >
                     <option value="true">Yes</option>
                     <option value="false">No</option>
@@ -377,14 +377,14 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => setShowAddProvider(false)}
-                  className="px-4 py-2 text-sm font-medium rounded-md text-[#EAF0ED] border border-[#657770] hover:bg-[#1A2320]"
+                  className="px-4 py-2 text-sm font-medium rounded-md text-[#EAF0ED] border border-line hover:bg-[#1A2320]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={busyAction === "create-provider"}
-                  className="bg-[#00c0ff] hover:bg-[#26cfff] text-[#07110C] font-semibold px-5 py-2 rounded-md text-sm transition-colors disabled:opacity-50"
+                  className="bg-primary-500 hover:bg-primary-hover text-ink font-semibold px-5 py-2 rounded-md text-sm transition-colors disabled:opacity-50"
                 >
                   {busyAction === "create-provider" ? "Creating..." : "Create"}
                 </button>
@@ -394,7 +394,7 @@ export default function SettingsPage() {
         )}
 
         {/* OAuth Connections Section */}
-        <div className="mt-6 bg-[#0B100E] border border-[#26312D] rounded-lg p-6">
+        <div className="mt-6 bg-[#0B100E] border border-line rounded-lg p-6">
           <h3 className="text-base font-medium text-[#EAF0ED] mb-4">
             OAuth Connections
           </h3>
@@ -407,12 +407,12 @@ export default function SettingsPage() {
               {oauthConnections.map((conn) => (
                 <li
                   key={conn.provider}
-                  className="flex items-center gap-3 px-4 py-2.5 bg-[#121916] rounded-md border border-[#26312D]"
+                  className="flex items-center gap-3 px-4 py-2.5 bg-[#121916] rounded-md border border-line"
                 >
                   <span
                     className={`font-medium ${
                       conn.status === "connected"
-                        ? "text-[#17C37B]"
+                        ? "text-primary-400"
                         : "text-[#8A9A94]"
                     }`}
                   >
@@ -427,7 +427,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Webhooks Section */}
-      <div className="bg-[#121916] border border-[#26312D] rounded-lg p-6">
+      <div className="bg-[#121916] border border-line rounded-lg p-6">
         <h2 className="text-2xl font-bold tracking-tight text-[#EAF0ED] mb-4">
           Webhook Triggers
         </h2>
@@ -452,7 +452,7 @@ export default function SettingsPage() {
               onChange={(e) =>
                 setWebhookConfig({ ...webhookConfig, url: e.target.value })
               }
-              className="w-full bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#00c0ff] transition-colors"
+              className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors"
               placeholder="https://example.com/webhook"
             />
           </div>
@@ -467,7 +467,7 @@ export default function SettingsPage() {
               id="webhook-events"
               multiple
               value={webhookConfig.events}
-              className="w-full bg-[#0B100E] border border-[#26312D] rounded-md text-[#B7C4BE] px-3 py-2 text-sm"
+              className="w-full bg-[#0B100E] border border-line rounded-md text-[#B7C4BE] px-3 py-2 text-sm"
               onChange={(e) => {
                 const selected = Array.from(e.target.selectedOptions).map(
                   (opt) => opt.value,
@@ -490,7 +490,7 @@ export default function SettingsPage() {
             onClick={() =>
               setWebhookConfig({ url: "", events: ["clip.created"] })
             }
-            className="px-4 py-2 text-sm font-medium rounded-md text-[#EAF0ED] border border-[#657770] hover:bg-[#1A2320]"
+            className="px-4 py-2 text-sm font-medium rounded-md text-[#EAF0ED] border border-line hover:bg-[#1A2320]"
           >
             Reset
           </button>
@@ -498,7 +498,7 @@ export default function SettingsPage() {
             type="button"
             disabled={busyAction === "test-webhook"}
             onClick={() => void handleWebhookTest()}
-            className="bg-[#00c0ff] hover:bg-[#26cfff] text-[#07110C] font-semibold px-5 py-2 rounded-md text-sm transition-colors disabled:opacity-50"
+            className="bg-primary-500 hover:bg-primary-hover text-ink font-semibold px-5 py-2 rounded-md text-sm transition-colors disabled:opacity-50"
           >
             {busyAction === "test-webhook" ? "Testing..." : "Test Webhook"}
           </button>

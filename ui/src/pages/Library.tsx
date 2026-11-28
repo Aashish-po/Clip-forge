@@ -229,7 +229,7 @@ export default function LibraryPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-8">
-      <div className="bg-[#121916] border border-[#26312D] rounded-lg p-6 md:p-8">
+      <div className="bg-[#121916] border border-line rounded-lg p-6 md:p-8">
         <div className="flex items-center justify-between gap-4 mb-4">
           <h2 className="text-xl font-bold tracking-tight text-[#EAF0ED]">
             Clips Library
@@ -254,7 +254,7 @@ export default function LibraryPage() {
                   status: e.target.value as StatusFilter,
                 }))
               }
-              className="bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#00c0ff] transition-colors w-full"
+              className="bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors w-full"
             >
               <option value="all">All</option>
               <option value="draft">Draft</option>
@@ -273,7 +273,7 @@ export default function LibraryPage() {
                   source: e.target.value as SourceFilter,
                 }))
               }
-              className="bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#00c0ff] transition-colors w-full"
+              className="bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors w-full"
             >
               <option value="all">All</option>
               <option value="youtube">YouTube</option>
@@ -291,7 +291,7 @@ export default function LibraryPage() {
                   ratio: e.target.value as RatioFilter,
                 }))
               }
-              className="bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#00c0ff] transition-colors w-full"
+              className="bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors w-full"
             >
               <option value="all">All</option>
               <option value="9:16">9:16</option>
@@ -305,7 +305,7 @@ export default function LibraryPage() {
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
                 setFilters((f) => ({ ...f, tag: e.target.value }))
               }
-              className="bg-[#0B100E] border border-[#657770] rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-[#00c0ff] transition-colors w-full"
+              className="bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors w-full"
             >
               <option value="all">All</option>
               <option value="viral">Viral</option>
@@ -319,20 +319,20 @@ export default function LibraryPage() {
       </div>
 
       {errorMsg && (
-        <div className="bg-[#2A1315] border border-[#4A2024] text-[#F2555A] rounded-lg px-4 py-3 text-sm">
+        <div className="bg-danger border border-line text-danger rounded-lg px-4 py-3 text-sm">
           {errorMsg}
         </div>
       )}
 
       {statusMsg && !errorMsg && (
-        <div className="bg-[#10241B] border border-[#1E4634] text-[#17C37B] rounded-lg px-4 py-3 text-sm">
+        <div className="bg-primary-400 border border-line text-primary-400 rounded-lg px-4 py-3 text-sm">
           {statusMsg}
         </div>
       )}
 
-      <div className="bg-[#121916] border border-[#26312D] rounded-lg overflow-hidden">
+      <div className="bg-[#121916] border border-line rounded-lg overflow-hidden">
         {visibleClips.length === 0 ? (
-          <div className="p-16 text-center bg-[#0B100E] rounded-xl border border-dashed border-[#26312D] m-6">
+          <div className="p-16 text-center bg-[#0B100E] rounded-xl border border-dashed border-line m-6">
             <h3 className="text-lg font-semibold text-[#EAF0ED] mb-2">
               No clips found
             </h3>
@@ -359,7 +359,9 @@ export default function LibraryPage() {
                   key={key}
                   onClick={() => toggleSelect(key)}
                   className={`bg-[#0B100E] border-2 rounded-xl overflow-hidden flex flex-col cursor-pointer transition-colors ${
-                    isSelected ? "border-[#17C37B]" : "border-[#26312D]"
+                    isSelected
+                      ? "border-line"
+                      : "border-line"
                   }`}
                 >
                   <div className="relative h-44 bg-black">
@@ -380,7 +382,7 @@ export default function LibraryPage() {
                             `/app/studio?job=${encodeURIComponent(item.jobId)}`,
                           );
                         }}
-                        className="px-2.5 py-1 bg-[#121916]/90 border border-[#17C37B] rounded-md text-[#17C37B] text-xs font-medium hover:bg-[#17C37B] hover:text-[#07110C] transition-colors"
+                        className="px-2.5 py-1 bg-[#121916]/90 border border-line rounded-md text-primary-400 text-xs font-medium hover:bg-primary-400 hover:text-ink transition-colors"
                       >
                         Edit
                       </button>
@@ -391,7 +393,7 @@ export default function LibraryPage() {
                           onClick={(e) => e.stopPropagation()}
                           title="Download"
                           aria-label={`Download ${item.title || "clip"}`}
-                          className="px-2.5 py-1 bg-[#121916]/90 border border-[#657770] rounded-md text-[#EAF0ED] text-xs font-medium hover:border-[#17C37B] transition-colors"
+                          className="px-2.5 py-1 bg-[#121916]/90 border border-line rounded-md text-[#EAF0ED] text-xs font-medium hover:border-line transition-colors"
                         >
                           ↓
                         </a>
@@ -401,7 +403,7 @@ export default function LibraryPage() {
                         onClick={(e) => void handleShare(e, item)}
                         title="Share"
                         aria-label={`Share ${item.title || "clip"}`}
-                        className="px-2.5 py-1 bg-[#121916]/90 border border-[#657770] rounded-md text-[#EAF0ED] text-xs font-medium hover:border-[#17C37B] transition-colors"
+                        className="px-2.5 py-1 bg-[#121916]/90 border border-line rounded-md text-[#EAF0ED] text-xs font-medium hover:border-line transition-colors"
                       >
                         →
                       </button>
@@ -436,7 +438,7 @@ export default function LibraryPage() {
                         onClick={() =>
                           void handleAction(item.jobId, item.start, "reject")
                         }
-                        className="flex-1 py-2 px-3 bg-transparent border border-[#26312D] rounded-md text-[#B7C4BE] hover:border-[#F2555A] hover:text-[#F2555A] text-xs font-medium disabled:opacity-50 transition-colors"
+                        className="flex-1 py-2 px-3 bg-transparent border border-line rounded-md text-[#B7C4BE] hover:border-line hover:text-danger text-xs font-medium disabled:opacity-50 transition-colors"
                       >
                         Reject
                       </button>
@@ -446,7 +448,7 @@ export default function LibraryPage() {
                         onClick={() =>
                           void handleAction(item.jobId, item.start, "post")
                         }
-                        className="flex-1 py-2 px-3 bg-[#17C37B] border-none rounded-md text-[#07110C] hover:bg-[#2FD38C] text-xs font-semibold disabled:opacity-50 transition-colors"
+                        className="flex-1 py-2 px-3 bg-primary-400 border-none rounded-md text-ink hover:bg-[#2FD38C] text-xs font-semibold disabled:opacity-50 transition-colors"
                       >
                         Post / Schedule
                       </button>
@@ -459,7 +461,7 @@ export default function LibraryPage() {
         )}
 
         {selectedIds.length > 0 && (
-          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#121916] border border-[#26312D] text-[#EAF0ED] px-6 py-3 rounded-full flex items-center gap-6 shadow-xl z-50">
+          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#121916] border border-line text-[#EAF0ED] px-6 py-3 rounded-full flex items-center gap-6 shadow-xl z-50">
             <span className="text-sm font-medium">
               {selectedIds.length} clip{selectedIds.length > 1 ? "s" : ""}{" "}
               selected
@@ -469,7 +471,7 @@ export default function LibraryPage() {
                 type="button"
                 disabled={actionLoading === "bulk-reject"}
                 onClick={() => void handleBulkAction("reject")}
-                className="bg-[#2A1315] border border-[#4A2024] text-[#F2555A] px-3.5 py-1.5 rounded-full text-xs font-medium hover:bg-[#3A181B] disabled:opacity-50"
+                className="bg-danger border border-line text-danger px-3.5 py-1.5 rounded-full text-xs font-medium hover:bg-[#3A181B] disabled:opacity-50"
               >
                 Reject Selected
               </button>
@@ -477,7 +479,7 @@ export default function LibraryPage() {
                 type="button"
                 disabled={actionLoading === "bulk-post"}
                 onClick={() => void handleBulkAction("post")}
-                className="bg-[#17C37B] text-[#07110C] px-3.5 py-1.5 rounded-full text-xs font-semibold hover:bg-[#2FD38C] disabled:opacity-50"
+                className="bg-primary-400 text-ink px-3.5 py-1.5 rounded-full text-xs font-semibold hover:bg-[#2FD38C] disabled:opacity-50"
               >
                 Post / Schedule Selected
               </button>
