@@ -1,0 +1,5 @@
+# These are supported funding model platforms
+
+github: [clipforge-org] # Primary sponsorship via GitHub
+open_collective: clipforge # For community-driven funds or transparency
+custom: ['https://clipforge.example.com/donate'] # Fallback to a direct payment option
