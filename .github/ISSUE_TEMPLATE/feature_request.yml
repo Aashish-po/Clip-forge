@@ -1,0 +1,48 @@
+name: ✨ Feature Request
+description: Suggest a new capability, integration, or workflow improvement for ClipForge
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Feature Area
+      options:
+        - Clip Scoring & AI Detection
+        - Captions & Localization
+        - Video / Live Stream Ingestion
+        - Export & Social Publishing
+        - Web UI / Editor UX
+        - API & Developer Experience
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What workflow bottleneck or creator need does this solve?
+      placeholder: I'm trying to export vertical 9:16 clips with burned-in captions directly for Shorts/Reels, but currently...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this feature working.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any workarounds or alternative tools/approaches you've considered.
+
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I would be willing to submit a Pull Request for this feature
