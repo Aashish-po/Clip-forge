@@ -1,14 +1,3 @@
-That `DEPLOY.md` draft already looks solid and clean—no emojis, aligned with `app/`, `infra/`, and `ui/`, and preserves the Docker Compose, Caddy/Nginx/Traefik, Cloudflare, and optional GPU worker instructions.
-
-Here are a few small polish fixes worth applying before saving it as `DEPLOY.md`:
-
-1. **Fix the markdown-linked URL inside the `.env` block:** Under **Main Server Configuration**, `[http://10.0.0.12:9000](http://10.0.0.12:9000)` renders as markdown link syntax inside a raw `.env` snippet—change it to plain `CLIPFORGE_ASR_URL=[http://10.0.0.12:9000](http://10.0.0.12:9000)`.
-2. **Fix the broken numbered list indentation:** Under **YouTube**, **Instagram**, and **TikTok**, the third item (`1. Before Google verification...`) restarted at `1.` because of a blank line; renumber them `3.` cleanly.
-3. **Fix grammar:** Change `Create an DNS A record` to `Create a DNS A record`.
-
-### Ready-to-Use `DEPLOY.md`
-
-```markdown
 # Deploying ClipForge (Server / Production Guide)
 
 This guide covers production deployment of ClipForge on a Linux server using Docker Compose, including HTTPS, PostgreSQL, Bring-Your-Own (BYO) credentials, email configuration, Cloudflare support, and an optional GPU transcription worker.
@@ -89,10 +78,10 @@ Before deploying on a Linux server, prepare:
 
 Recommended distributions:
 
-* Ubuntu 24.04 LTS
-* Ubuntu 22.04 LTS
-* Debian 12
-* Rocky Linux 9
+- Ubuntu 24.04 LTS
+- Ubuntu 22.04 LTS
+- Debian 12
+- Rocky Linux 9
 
 ### Docker & Docker Compose
 
@@ -121,8 +110,8 @@ Configure at least one AI provider via `.env` or **Settings -> AI** (supports Go
 
 ### Optional Services
 
-* **Google Cloud:** Required for Google Sign-in and YouTube publishing.
-* **SMTP Provider:** Required for email verification, password resets, and account confirmation (e.g., Mailgun, Amazon SES, Postmark, SendGrid, SMTP2GO).
+- **Google Cloud:** Required for Google Sign-in and YouTube publishing.
+- **SMTP Provider:** Required for email verification, password resets, and account confirmation (e.g., Mailgun, Amazon SES, Postmark, SendGrid, SMTP2GO).
 
 ---
 
@@ -315,8 +304,8 @@ docker compose exec db pg_dump -U clipforge clipforge > backup.sql
 
 ### Recommended Backup Cadence
 
-* **Daily:** PostgreSQL dump plus `pgdata` and `data` volume snapshots.
-* **Weekly:** Offsite backup copy and periodic restore drills.
+- **Daily:** PostgreSQL dump plus `pgdata` and `data` volume snapshots.
+- **Weekly:** Offsite backup copy and periodic restore drills.
 
 ---
 
@@ -324,8 +313,8 @@ docker compose exec db pg_dump -U clipforge clipforge > backup.sql
 
 Tune worker and live recording limits in `.env` according to server CPU/RAM and disk space:
 
-* `CLIPFORGE_JOB_WORKERS` — Maximum concurrent video processing jobs.
-* `CLIPFORGE_MAX_LIVE` — Maximum concurrent live stream recordings.
+- `CLIPFORGE_JOB_WORKERS` — Maximum concurrent video processing jobs.
+- `CLIPFORGE_MAX_LIVE` — Maximum concurrent live stream recordings.
 
 **Single-Server Constraint:** Do not run multiple application containers against the same shared data volume or database without coordinating locks/leases, as concurrent writers can cause duplicate work or race conditions.
 
@@ -347,8 +336,8 @@ docker compose up -d --build
 
 ```
 
-* **Jobs:** In-flight work pauses and resumes cleanly across restarts.
-* **Live Recordings:** Active recordings stop during container restart; already-detected clips continue processing once services return.
+- **Jobs:** In-flight work pauses and resumes cleanly across restarts.
+- **Live Recordings:** Active recordings stop during container restart; already-detected clips continue processing once services return.
 
 ---
 
@@ -372,8 +361,8 @@ CLIPFORGE_UPLOAD_PART_MB=40
 
 ```
 
-* Set Cloudflare SSL/TLS mode to **Full (Strict)**, configure `CLIPFORGE_CADDYFILE=Caddyfile.origin`, and place origin certificates in `secrets/`.
-* Chunked uploads (`CLIPFORGE_UPLOAD_PART_MB=40`) help handle large files through proxy limits.
+- Set Cloudflare SSL/TLS mode to **Full (Strict)**, configure `CLIPFORGE_CADDYFILE=Caddyfile.origin`, and place origin certificates in `secrets/`.
+- Chunked uploads (`CLIPFORGE_UPLOAD_PART_MB=40`) help handle large files through proxy limits.
 
 ---
 
@@ -409,12 +398,12 @@ CLIPFORGE_ASR_TOKEN=<shared-secret>
 
 ## Production Checklist
 
-* [ ] Domain DNS `A` record configured
-* [ ] HTTPS active (Caddy `own-https` or external proxy + Cloudflare Full (Strict))
-* [ ] PostgreSQL running with `POSTGRES_PASSWORD` set
-* [ ] AI provider configured and tested
-* [ ] SMTP configured (`CLIPFORGE_VERIFY_EMAIL=1`)
-* [ ] Backups scheduled and restore tested
-* [ ] First admin account created via CLI
-* [ ] Upload, rendering, and connected app OAuth flows verified
-* [ ] Worker/live concurrency and disk retention limits configured
+- [ ] Domain DNS `A` record configured
+- [ ] HTTPS active (Caddy `own-https` or external proxy + Cloudflare Full (Strict))
+- [ ] PostgreSQL running with `POSTGRES_PASSWORD` set
+- [ ] AI provider configured and tested
+- [ ] SMTP configured (`CLIPFORGE_VERIFY_EMAIL=1`)
+- [ ] Backups scheduled and restore tested
+- [ ] First admin account created via CLI
+- [ ] Upload, rendering, and connected app OAuth flows verified
+- [ ] Worker/live concurrency and disk retention limits configured
