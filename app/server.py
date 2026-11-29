@@ -51,6 +51,8 @@ from . import (
     profiles,
     render,
     safe,
+    skip_ad,
+    stages,
     transcribe,
     usage,
 )
@@ -93,6 +95,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     jobs.start()
     live.start()
     posting.start()
+    threading.Thread(target=lambda: _quiet(skip_ad.ensure), daemon=True).start()
     from . import updates
 
     updates.start()
@@ -1141,6 +1144,20 @@ def get_job(jid: str) -> Any:
     return jobs.public(_job_or_404(jid))
 
 
+@fastapi_app.get("/api/jobs/{jid}/stages")
+def get_job_stages(jid: str) -> dict[str, Any]:
+    job = _job_or_404(jid)
+    return stages.load(jobs.job_dir(job["id"]))
+
+
+@fastapi_app.delete("/api/jobs/{jid}/stages")
+def clear_job_stages(jid: str, stage: str | None = None) -> dict[str, Any]:
+    job = _job_or_404(jid)
+    stages.forget(jobs.job_dir(job["id"]), stage)
+    ctx.bump()
+    return {"ok": True}
+
+
 @fastapi_app.get("/api/preview")
 def link_preview(request: Request, url: str = "") -> Any:
     url = url.strip()[:500]
@@ -2150,6 +2167,7 @@ def rerender(job_id: str, clip_id: str, options: dict[str, Any]) -> dict[str, An
         else:
             clip[k] = v
     jobs.save(job)
+    stages.forget(jobs.job_dir(job["id"]), f"render:{clip['id']}")
     jobs._q.put(("clip", job["id"], clip["id"]), user=job["user"])
     res: dict[str, Any] = jobs.public(job)
     return res

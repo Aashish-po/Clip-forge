@@ -1,4 +1,4 @@
-"""Twitch ads, left out of recordings.
+﻿"""Twitch ads, left out of recordings.
 
 Twitch puts its ad breaks into the stream itself, and labels every piece of an ad in the list of pieces it hands out
 (the HLS playlist): the piece's title says "Amazon", or a date range of class "twitch-stitched-ad" covers it. ffmpeg
