@@ -79,7 +79,9 @@ state = {lang: {"doing": False, "percent": 0, "error": ""} for lang in MODELS}
 _MODEL_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,63}$")
 
 
-def _model_key_or_raise(lang: str, allowed_models: Mapping[str, object] | None = None) -> str:
+def _model_key_or_raise(
+    lang: str, allowed_models: Mapping[str, object] | None = None
+) -> str:
     key = str(lang or "").strip()
     if not _MODEL_KEY_RE.fullmatch(key):
         raise ValueError("Invalid model identifier.")
@@ -90,7 +92,12 @@ def _model_key_or_raise(lang: str, allowed_models: Mapping[str, object] | None =
     return key
 
 
-def _model_path(cache_root: Path, lang: str, *parts: str, allowed_models: Mapping[str, object] | None = None) -> Path:
+def _model_path(
+    cache_root: Path,
+    lang: str,
+    *parts: str,
+    allowed_models: Mapping[str, object] | None = None,
+) -> Path:
     safe_key = _model_key_or_raise(lang, allowed_models=allowed_models)
     root = cache_root.resolve()
     model_dir = (root / safe_key).resolve()

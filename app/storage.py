@@ -30,7 +30,9 @@ def _resolve_within(root: Path, rel_or_name: str | Path) -> Path:
     return target
 
 
-def _validate_target_dir(raw_path: str, allowed_roots: list[Path] | None = None) -> Path:
+def _validate_target_dir(
+    raw_path: str, allowed_roots: list[Path] | None = None
+) -> Path:
     """Normalize a user/admin storage destination and optionally enforce allowed parent roots."""
     cleaned = str(raw_path or "").strip()
     if not cleaned:

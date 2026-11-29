@@ -166,10 +166,10 @@ export default function Admin() {
       <div className="max-w-6xl mx-auto space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#EAF0ED]">
+            <h1 className="text-2xl font-bold tracking-tight text-fg">
               Admin Panel
             </h1>
-            <p className="text-sm text-[#B7C4BE] mt-1">
+            <p className="text-sm text-fg-secondary mt-1">
               Manage accounts, server storage, and local speech models.
             </p>
           </div>
@@ -178,13 +178,13 @@ export default function Admin() {
               type="button"
               onClick={() => void loadAdminData()}
               disabled={loading}
-              className="px-4 py-2 rounded-lg bg-[#121916] border border-line text-sm text-[#EAF0ED] hover:border-line transition-colors disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-(--surface) border border-line text-sm text-fg hover:border-line transition-colors disabled:opacity-50"
             >
               Refresh
             </button>
             <Link
               to="/app"
-              className="px-4 py-2 rounded-lg bg-primary-400 text-ink text-sm font-semibold hover:bg-[#2FD38C] transition-colors"
+              className="px-4 py-2 rounded-lg bg-primary-400 text-ink text-sm font-semibold hover:text-primary-hover transition-colors"
             >
               Back to App
             </Link>
@@ -209,32 +209,30 @@ export default function Admin() {
             {Object.entries(stats).map(([k, v]) => (
               <div
                 key={k}
-                className="bg-[#121916] border border-line rounded-xl p-4"
+                className="bg-(--surface) border border-line rounded-xl p-4"
               >
-                <p className="text-xs text-[#8A9A94] uppercase tracking-wider">
+                <p className="text-xs text-fg-secondary uppercase tracking-wider">
                   {k.replace(/_/g, " ")}
                 </p>
-                <p className="text-xl font-bold text-[#EAF0ED] mt-1">
-                  {String(v)}
-                </p>
+                <p className="text-xl font-bold text-fg mt-1">{String(v)}</p>
               </div>
             ))}
           </section>
         )}
 
         {/* Users Section */}
-        <section className="bg-[#121916] border border-line rounded-xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-[#EAF0ED]">Accounts</h2>
+        <section className="bg-(--surface) border border-line rounded-xl p-6 space-y-4">
+          <h2 className="text-lg font-semibold text-fg">Accounts</h2>
 
           {loading ? (
-            <p className="text-sm text-[#8A9A94]">Loading users…</p>
+            <p className="text-sm text-fg-secondary">Loading users…</p>
           ) : users.length === 0 ? (
-            <p className="text-sm text-[#8A9A94]">No user records found.</p>
+            <p className="text-sm text-fg-secondary">No user records found.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
-                  <tr className="border-b border-line text-xs text-[#8A9A94]">
+                  <tr className="border-b border-line text-xs text-fg-secondary">
                     <th className="py-2.5 pr-4">User</th>
                     <th className="py-2.5 px-4">Role</th>
                     <th className="py-2.5 px-4">Status</th>
@@ -245,15 +243,13 @@ export default function Admin() {
                   {users.map((u) => (
                     <tr key={u.id}>
                       <td className="py-3 pr-4">
-                        <div className="font-medium text-[#EAF0ED]">
-                          {u.email}
-                        </div>
-                        <div className="text-xs text-[#8A9A94]">
+                        <div className="font-medium text-fg">{u.email}</div>
+                        <div className="text-xs text-fg-secondary">
                           {u.name ? `${u.name} • ` : ""}
                           {u.id}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-xs text-[#B7C4BE]">
+                      <td className="py-3 px-4 text-xs text-fg-secondary">
                         {u.is_admin ? "Admin" : "Member"}
                       </td>
                       <td className="py-3 px-4 text-xs">
@@ -294,7 +290,7 @@ export default function Admin() {
                             type="button"
                             disabled={busyKey === `delete:${u.id}`}
                             onClick={() => void handleDeleteUser(u)}
-                            className="px-3 py-1.5 rounded-md bg-danger border border-line text-xs text-danger hover:bg-[#3A181B] disabled:opacity-50"
+                            className="px-3 py-1.5 rounded-md bg-danger border border-line text-xs text-danger hover:bg-(--danger-hover) disabled:opacity-50"
                           >
                             Delete
                           </button>
@@ -310,31 +306,31 @@ export default function Admin() {
 
         {/* Storage & Speech Models Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <section className="bg-[#121916] border border-line rounded-xl p-6 space-y-3">
-            <h2 className="text-lg font-semibold text-[#EAF0ED]">Storage</h2>
+          <section className="bg-(--surface) border border-line rounded-xl p-6 space-y-3">
+            <h2 className="text-lg font-semibold text-fg">Storage</h2>
             {storageInfo ? (
-              <div className="space-y-1.5 text-sm text-[#B7C4BE]">
+              <div className="space-y-1.5 text-sm text-fg-secondary">
                 <p>
-                  <span className="text-[#8A9A94]">Data Folder: </span>
-                  <span className="font-mono text-xs text-[#EAF0ED]">
+                  <span className="text-fg-secondary">Data Folder: </span>
+                  <span className="font-mono text-xs text-fg">
                     {storageInfo.path || "Default"}
                   </span>
                 </p>
                 {typeof storageInfo.used_gb === "number" && (
                   <p>
-                    <span className="text-[#8A9A94]">Used: </span>
+                    <span className="text-fg-secondary">Used: </span>
                     {storageInfo.used_gb.toFixed(2)} GB
                   </p>
                 )}
                 {typeof storageInfo.free_gb === "number" && (
                   <p>
-                    <span className="text-[#8A9A94]">Free: </span>
+                    <span className="text-fg-secondary">Free: </span>
                     {storageInfo.free_gb.toFixed(2)} GB
                   </p>
                 )}
               </div>
             ) : (
-              <p className="text-sm text-[#8A9A94]">
+              <p className="text-sm text-fg-secondary">
                 Storage details unavailable.
               </p>
             )}

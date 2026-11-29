@@ -141,10 +141,10 @@ export default function AutopilotPage() {
     <div className="max-w-6xl mx-auto space-y-8">
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-[#EAF0ED]">
+          <h2 className="text-2xl font-bold tracking-tight text-fg">
             Autopilot &amp; Calendar
           </h2>
-          <p className="text-sm text-[#8A9A94] mt-1">
+          <p className="text-sm text-fg-secondary mt-1">
             Automate posting across your platforms.
           </p>
         </div>
@@ -154,7 +154,7 @@ export default function AutopilotPage() {
             setErrorMessage("");
             setShowScheduleModal(true);
           }}
-          className="bg-primary-400 hover:bg-[#2FD38C] text-ink font-semibold px-5 py-2 rounded-md text-sm transition-colors"
+          className="bg-primary-400 hover:bg-primary-hover text-ink font-semibold px-5 py-2 rounded-md text-sm transition-colors"
         >
           + Schedule New Post
         </button>
@@ -166,8 +166,8 @@ export default function AutopilotPage() {
         </div>
       )}
 
-      <div className="bg-[#121916] border border-line rounded-lg p-6">
-        <h3 className="text-xl font-bold tracking-tight text-[#EAF0ED] mb-4">
+      <div className="bg-(--surface) border border-line rounded-lg p-6">
+        <h3 className="text-xl font-bold tracking-tight text-fg mb-4">
           Content Calendar
         </h3>
         {sortedDates.length === 0 ? (
@@ -175,7 +175,7 @@ export default function AutopilotPage() {
             <h4 className="text-lg font-semibold text-[#EAF0ED] mb-2">
               No scheduled posts
             </h4>
-            <p className="text-[#8A9A94] text-sm">
+            <p className="text-fg-secondary text-sm">
               Click &ldquo;+ Schedule New Post&rdquo; to add items to your
               calendar.
             </p>
@@ -186,7 +186,7 @@ export default function AutopilotPage() {
               const displayDate = new Date(`${date}T00:00:00`);
               return (
                 <div key={date}>
-                  <h4 className="text-base font-semibold text-[#B9E15B] mb-3">
+                  <h4 className="text-base font-semibold text-primary-500 mb-3">
                     {Number.isNaN(displayDate.getTime())
                       ? date
                       : displayDate.toLocaleDateString("en-US", {

@@ -51,10 +51,10 @@ export default function Legal({ page }: LegalProps) {
     return (
       <div className="min-h-screen bg-bg flex items-center justify-center p-4">
         <div className="w-full max-w-3xl animate-pulse space-y-4">
-          <div className="h-8 bg-[#1A2320] rounded w-3/4" />
-          <div className="h-4 bg-[#1A2320] rounded w-full" />
-          <div className="h-4 bg-[#1A2320] rounded w-5/6" />
-          <div className="h-4 bg-[#1A2320] rounded w-1/2" />
+          <div className="h-8 bg-(--surface) rounded w-3/4" />
+          <div className="h-4 bg-(--surface) rounded w-full" />
+          <div className="h-4 bg-(--surface) rounded w-5/6" />
+          <div className="h-4 bg-(--surface) rounded w-1/2" />
         </div>
       </div>
     );
@@ -84,20 +84,20 @@ export default function Legal({ page }: LegalProps) {
   const governingLaw = meta.law || "applicable local law";
 
   return (
-    <div className="min-h-screen bg-[#0B100E] py-12 px-4">
+    <div className="min-h-screen bg-surface-2 py-12 px-4">
       <div className="max-w-3xl mx-auto">
-        <article className="bg-[#121916] rounded-xl border border-line p-8 md:p-12">
+        <article className="bg-(--surface) rounded-xl border border-line p-8 md:p-12">
           <header className="mb-8">
-            <h1 className="text-3xl md:text-4xl font-bold text-[#EAF0ED] mb-4">
+            <h1 className="text-3xl md:text-4xl font-bold text-fg mb-4">
               {meta.title}
             </h1>
-            <p className="text-lg text-[#B7C4BE]">{meta.desc}</p>
+            <p className="text-lg text-fg-secondary">{meta.desc}</p>
           </header>
 
           <div className="max-w-none text-[#B7C4BE] space-y-6 leading-relaxed">
             <p>
               This policy applies to{" "}
-              <strong className="text-[#EAF0ED]">{orgName}</strong> ({siteUrl}).
+              <strong className="text-fg">{orgName}</strong> ({siteUrl}).
               {meta.contact ? ` For questions, contact ${meta.contact}.` : ""}
             </p>
             <p>This agreement is governed by {governingLaw}.</p>

@@ -1,15 +1,28 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 import app.server as srv
+from app import (
+    auth,
+    config,
+    creators,
+    db,
+    jobs,
+    live,
+    media,
+    posting,
+    render,
+)
 
 
 @pytest.fixture()
-def client(tmp_path, monkeypatch):
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     ui_dist = tmp_path / "ui" / "dist"
     (ui_dist / "brand").mkdir(parents=True)
     (ui_dist / "assets").mkdir(parents=True)
@@ -23,19 +36,19 @@ def client(tmp_path, monkeypatch):
     clip_file.write_bytes(b"fake-mp4-data")
 
     monkeypatch.setattr(srv, "ui", ui_dist)
-    monkeypatch.setattr(srv.config, "TMP_DIR", tmp_path / "tmp")
-    monkeypatch.setattr(srv.config, "YT_COOKIES", tmp_path / "cookies.txt")
-    monkeypatch.setattr(srv.config, "ACCOUNTS", False)
-    monkeypatch.setattr(srv.config, "MAX_UPLOAD_MB", 1)
-    monkeypatch.setattr(srv.config, "MAX_ACTIVE_JOBS_PER_USER", 4)
-    monkeypatch.setattr(srv.config, "PUBLIC_URL", "http://testserver")
+    monkeypatch.setattr(config, "TMP_DIR", tmp_path / "tmp")
+    monkeypatch.setattr(config, "YT_COOKIES", tmp_path / "cookies.txt")
+    monkeypatch.setattr(config, "ACCOUNTS", False)
+    monkeypatch.setattr(config, "MAX_UPLOAD_MB", 1)
+    monkeypatch.setattr(config, "MAX_ACTIVE_JOBS_PER_USER", 4)
+    monkeypatch.setattr(config, "PUBLIC_URL", "http://testserver")
 
     admin_user = SimpleNamespace(
         id="usr_admin_1", email="admin@example.com", is_admin=True, disabled=False
     )
-    monkeypatch.setattr(srv.auth, "local_user", lambda: admin_user)
-    monkeypatch.setattr(srv.auth, "is_verified", lambda _uid: True)
-    monkeypatch.setattr(srv.auth, "throttle", lambda *a, **kw: None)
+    monkeypatch.setattr(auth, "local_user", lambda: admin_user)
+    monkeypatch.setattr(auth, "is_verified", lambda _uid: True)
+    monkeypatch.setattr(auth, "throttle", lambda *a, **kw: None)
 
     fake_job = {
         "id": "job_12345678",
@@ -44,12 +57,12 @@ def client(tmp_path, monkeypatch):
         "source": {},
     }
     monkeypatch.setattr(
-        srv.jobs, "get", lambda jid: fake_job if jid == "job_12345678" else None
+        jobs, "get", lambda jid: fake_job if jid == "job_12345678" else None
     )
-    monkeypatch.setattr(srv.jobs, "job_dir", lambda jid: job_dir)
-    monkeypatch.setattr(srv.jobs, "busy_count", lambda: 0)
+    monkeypatch.setattr(jobs, "job_dir", lambda jid: job_dir)
+    monkeypatch.setattr(jobs, "busy_count", lambda: 0)
     monkeypatch.setattr(
-        srv.jobs,
+        jobs,
         "create",
         lambda src, opts, enqueue=True, creator=None: {
             "id": "job_12345678",
@@ -58,19 +71,19 @@ def client(tmp_path, monkeypatch):
             "source": dict(src),
         },
     )
-    monkeypatch.setattr(srv.jobs, "enqueue", lambda job: job)
-    monkeypatch.setattr(srv.jobs, "public", lambda job: {"id": job["id"]})
+    monkeypatch.setattr(jobs, "enqueue", lambda job: job)
+    monkeypatch.setattr(jobs, "public", lambda job: {"id": job["id"]})
     monkeypatch.setattr(
-        srv.creators, "get", lambda cid: {"id": cid} if cid == "cr_1" else None
+        creators, "get", lambda cid: {"id": cid} if cid == "cr_1" else None
     )
-    monkeypatch.setattr(srv.media, "_yt_refused_until", 0.0)
+    monkeypatch.setattr(media, "_yt_refused_until", 0.0)
 
     # Prevent background threads/DB init during lifespan in unit tests
-    monkeypatch.setattr(srv.db, "init", lambda: None)
-    monkeypatch.setattr(srv.render, "install_fonts", lambda: None)
-    monkeypatch.setattr(srv.jobs, "start", lambda: None)
-    monkeypatch.setattr(srv.live, "start", lambda: None)
-    monkeypatch.setattr(srv.posting, "start", lambda: None)
+    monkeypatch.setattr(db, "init", lambda: None)
+    monkeypatch.setattr(render, "install_fonts", lambda: None)
+    monkeypatch.setattr(jobs, "start", lambda: None)
+    monkeypatch.setattr(live, "start", lambda: None)
+    monkeypatch.setattr(posting, "start", lambda: None)
 
     with TestClient(srv.app, base_url="http://testserver") as c:
         yield c
@@ -79,7 +92,7 @@ def client(tmp_path, monkeypatch):
 # ------------------------------------------------------------------ path traversal
 
 
-def test_brand_serves_valid_asset_and_blocks_traversal(client: TestClient):
+def test_brand_serves_valid_asset_and_blocks_traversal(client: TestClient) -> None:
     ok = client.get("/brand/logo.svg")
     assert ok.status_code == 200
 
@@ -87,7 +100,7 @@ def test_brand_serves_valid_asset_and_blocks_traversal(client: TestClient):
     assert blocked.status_code in (400, 404)
 
 
-def test_media_blocks_dot_dot_and_serves_valid_clip(client: TestClient):
+def test_media_blocks_dot_dot_and_serves_valid_clip(client: TestClient) -> None:
     ok = client.get("/media/job_12345678/clip1.mp4")
     assert ok.status_code == 200
 
@@ -95,7 +108,7 @@ def test_media_blocks_dot_dot_and_serves_valid_clip(client: TestClient):
     assert bad.status_code in (400, 404)
 
 
-def test_chunked_upload_rejects_invalid_upid(client: TestClient):
+def test_chunked_upload_rejects_invalid_upid(client: TestClient) -> None:
     bad_upid = "../../etc"
     res = client.put(f"/api/upload/{bad_upid}/0", content=b"abc")
     assert res.status_code in (400, 404)
@@ -104,7 +117,7 @@ def test_chunked_upload_rejects_invalid_upid(client: TestClient):
 # ------------------------------------------------------------------ upload limits & extensions
 
 
-def test_upload_rejects_disallowed_extension(client: TestClient):
+def test_upload_rejects_disallowed_extension(client: TestClient) -> None:
     res = client.post(
         "/api/upload",
         files={"file": ("payload.exe", b"MZ\x90\x00", "application/octet-stream")},
@@ -113,7 +126,7 @@ def test_upload_rejects_disallowed_extension(client: TestClient):
     assert res.status_code == 400
 
 
-def test_upload_rejects_oversized_file(client: TestClient):
+def test_upload_rejects_oversized_file(client: TestClient) -> None:
     oversized = b"x" * (2 * 1024 * 1024)  # Exceeds MAX_UPLOAD_MB = 1
     res = client.post(
         "/api/upload",
@@ -123,7 +136,7 @@ def test_upload_rejects_oversized_file(client: TestClient):
     assert res.status_code in (400, 413)
 
 
-def test_upload_accepts_valid_mp4(client: TestClient):
+def test_upload_accepts_valid_mp4(client: TestClient) -> None:
     res = client.post(
         "/api/upload",
         files={"file": ("my video.mp4", b"0000ftypmp42", "video/mp4")},
@@ -136,14 +149,14 @@ def test_upload_accepts_valid_mp4(client: TestClient):
 # ------------------------------------------------------------------ cookie domain checks
 
 
-def test_youtube_cookie_domain_validation():
+def test_youtube_cookie_domain_validation() -> None:
     assert srv._is_youtube_cookie_domain(".youtube.com") is True
     assert srv._is_youtube_cookie_domain("www.youtube.com") is True
     assert srv._is_youtube_cookie_domain("notyoutube.com") is False
     assert srv._is_youtube_cookie_domain("youtube.com.evil.example") is False
 
 
-def test_yt_cookies_put_rejects_lookalike_domain(client: TestClient):
+def test_yt_cookies_put_rejects_lookalike_domain(client: TestClient) -> None:
     bad_cookie = (
         "# Netscape HTTP Cookie File\n.notyoutube.com\tTRUE\t/\tFALSE\t0\tSID\tval\n"
     )
@@ -158,7 +171,7 @@ def test_yt_cookies_put_rejects_lookalike_domain(client: TestClient):
 # ------------------------------------------------------------------ Gate middleware
 
 
-def test_gate_blocks_cross_origin_post_and_bad_host(client: TestClient):
+def test_gate_blocks_cross_origin_post_and_bad_host(client: TestClient) -> None:
     cross_site = client.post(
         "/api/creators",
         json={"name": "Creator A"},
@@ -170,9 +183,11 @@ def test_gate_blocks_cross_origin_post_and_bad_host(client: TestClient):
     assert bad_host.status_code == 403
 
 
-def test_gate_enforces_auth_when_accounts_enabled(client: TestClient, monkeypatch):
-    monkeypatch.setattr(srv.config, "ACCOUNTS", True)
-    monkeypatch.setattr(srv.auth, "user_for", lambda cookie, fresh=False: None)
+def test_gate_enforces_auth_when_accounts_enabled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "ACCOUNTS", True)
+    monkeypatch.setattr(auth, "user_for", lambda cookie, fresh=False: None)
 
     unauth_api = client.get("/api/jobs")
     assert unauth_api.status_code == 401
