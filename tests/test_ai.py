@@ -213,7 +213,7 @@ with ctx.as_user(u1.id):
     )
     check(
         "usage says which AI is set",
-        s["ready"] and s["provider"] == "Gemini" and s["model"] == "model-a",
+        s["ready"] and s["provider"] == "Google Gemini" and s["model"] == "model-a",
     )
 with ctx.as_user(u2.id):
     check("another user sees none of it", usage.summary({})["calls_total"] == 0)

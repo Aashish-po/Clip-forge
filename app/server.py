@@ -177,6 +177,16 @@ _UPID_RE = re.compile(r"^[0-9a-f]{24}$")
 _SAFE_FILENAME_RE = re.compile(r"^[\w.\-]{1,200}$")
 
 
+def isHttpUrl(value: str) -> bool:
+    """Return True if *value* is an http:// or https:// URL."""
+    try:
+        from urllib.parse import urlparse
+        u = urlparse(value.strip())
+        return u.scheme in ("http", "https")
+    except Exception:
+        return False
+
+
 def _safe_video_name_and_ext(raw_name: str | None) -> tuple[str, str]:
     bounded = Path((raw_name or "video.mp4")[:256]).name[:120]
     cleaned = re.sub(r"[^\w.\- ]", "_", bounded).strip() or "video.mp4"
@@ -1731,7 +1741,8 @@ def update_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 
 @fastapi_app.get("/api/ai")
-def get_ai() -> dict[str, Any]:
+def get_ai(request: Request) -> dict[str, Any]:
+    _admin(request)
     current = ai.current()
     key_str = ai.key()
     key_hint = key_str[-4:] if len(key_str) >= 4 else ""
@@ -1741,6 +1752,7 @@ def get_ai() -> dict[str, Any]:
         "provider": current.get("provider", ""),
         "model": current.get("models", [""])[0] if current.get("models") else "",
         "models": current.get("models", []),
+        "base_url": current.get("base_url", ""),
         "key_hint": key_hint,
         "providers": [
             {"id": p, "label": ai.PROVIDERS[p][0], "models": ai.PROVIDERS[p][4]}
@@ -1750,7 +1762,8 @@ def get_ai() -> dict[str, Any]:
 
 
 @fastapi_app.put("/api/ai")
-def update_ai(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def update_ai(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _admin(request)
     provider = str(body.get("provider", "")).strip()
     key = str(body.get("key", "")).strip()
     models = str(body.get("models", "")).strip()
@@ -1758,6 +1771,8 @@ def update_ai(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
     if not provider or provider not in ai.PROVIDERS:
         raise HTTPException(400, "Unknown provider")
+    if base_url and not isHttpUrl(base_url):
+        raise HTTPException(400, "base_url must be an http or https URL")
     if provider not in ai.NO_KEY and not key:
         current = ai.current()
         if current.get("provider") != provider or not current.get("key"):
@@ -1774,7 +1789,7 @@ def update_ai(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         raise HTTPException(400, str(e)) from e
 
     usage.forget_all()
-    return get_ai()
+    return get_ai(request)
 
 
 @fastapi_app.get("/api/usage")
@@ -1784,47 +1799,34 @@ def ai_usage() -> dict[str, Any]:
 
 
 @fastapi_app.post("/api/ai/models")
-def list_ai_models(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def list_ai_models(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _admin(request)
     provider = str(body.get("provider", "")).strip()
     key = str(body.get("key", "")).strip()
+    base_url = str(body.get("base_url", "")).strip()
     if not provider or provider not in ai.PROVIDERS:
         raise HTTPException(400, "Unknown provider")
+    if base_url and not isHttpUrl(base_url):
+        raise HTTPException(400, "base_url must be an http or https URL")
     if provider not in ai.NO_KEY and not key:
         current = ai.current()
         if current.get("provider") != provider or not current.get("key"):
             raise HTTPException(400, "API key is required")
 
     try:
-        models = ai.list_models(provider, with_key=key)
+        models = ai.list_models(provider, address=base_url, with_key=key)
         return {"models": models}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
     except ai.AIError as e:
         raise HTTPException(502, str(e)) from None
 
 
 @fastapi_app.post("/api/ai/test")
-def test_ai(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    provider = str(body.get("provider", "")).strip()
-    key = str(body.get("key", "")).strip()
-    models = str(body.get("models", "")).strip()
-    base_url = str(body.get("base_url", "")).strip()
-
-    if provider:
-        if provider not in ai.PROVIDERS:
-            raise HTTPException(400, "Unknown provider")
-        if provider != "custom" and not key:
-            current = ai.current()
-            if current.get("provider") != provider or not current.get("key"):
-                raise HTTPException(400, "API key is required")
-        model_list = (
-            [m.strip() for m in models.split(",") if m.strip()] if models else []
-        )
-        try:
-            ai.save(provider, model_list, base_url, key if key else None)
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from e
-
-        usage.forget_all()
-
+def test_ai(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _admin(request)
+    if body:
+        raise HTTPException(400, "Unexpected fields in request body")
     try:
         result = ai.test()
         return {
@@ -2024,9 +2026,12 @@ def admin_disable(
     request: Request, uid: str, body: dict[str, Any] = Body(...)
 ) -> dict[str, Any]:
     me_ = _admin(request)
+    disabled = body.get("disabled")
+    if not isinstance(disabled, bool):
+        raise HTTPException(400, "disabled must be true or false")
     try:
         res: dict[str, Any] = admins.set_disabled(
-            me_, _uid_ok(uid), bool(body.get("disabled"))
+            me_, _uid_ok(uid), disabled
         )
         return res
     except admins.Refused as e:
@@ -2146,6 +2151,32 @@ def uninstall_speech(request: Request, lang: str) -> dict[str, Any]:
         )
     fetch_model.uninstall(lang)
     return {"state": fetch_model.status(lang)}
+
+
+@fastapi_app.post("/api/webhooks/test")
+async def test_webhook(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _admin(request)
+    url = str(body.get("url", "")).strip()
+    events = body.get("events", [])
+
+    if not url:
+        raise HTTPException(400, "Webhook URL is required")
+    if not isHttpUrl(url):
+        raise HTTPException(400, "Webhook URL must be an http or https URL")
+
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            payload = {"events": events}
+            response = await client.post(url, json=payload, headers={"Content-Type": "application/json"})
+            return {
+                "ok": response.status_code < 400,
+                "status_code": response.status_code,
+                "body": response.text if hasattr(response, "text") else None,
+            }
+    except httpx.HTTPError as e:
+        raise HTTPException(422, f"Failed to send webhook: {str(e)}")
 
 
 # ================================================================ rerender / clip_text / clip_write

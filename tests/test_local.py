@@ -147,7 +147,7 @@ check(
 check(
     "the services are listed",
     [p["id"] for p in a["providers"]][:3],
-    ["gemini", "openai", "xai"],
+    ["gemini", "openai", "anthropic"],
 )
 put = lambda body: c.put("/api/ai", json=body, headers=ORIGIN)  # noqa: E731
 check(
@@ -205,7 +205,7 @@ check(
 check(
     "every page now says the AI is ready",
     c.get("/api/status").json()["ai"],
-    lambda x: x["ready"] and x["provider"] == "Gemini" and x["model"] == "model-a",
+    lambda x: x["ready"] and x["provider"] == "Google Gemini" and x["model"] == "model-a",
 )
 check(
     "it is kept in the data folder",

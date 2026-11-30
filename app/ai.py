@@ -29,7 +29,7 @@ from . import config
 # name -> (label shown on the pages, address, how it is spoken to, where to get a key, an example model id)
 PROVIDERS: dict[str, tuple[str, str, str, str, str]] = {
     "gemini": (
-        "Gemini",
+        "Google Gemini",
         "https://generativelanguage.googleapis.com/v1beta/models",
         "gemini",
         "https://aistudio.google.com/apikey",
@@ -42,13 +42,26 @@ PROVIDERS: dict[str, tuple[str, str, str, str, str]] = {
         "https://platform.openai.com/api-keys",
         "gpt-4o-mini",
     ),
-    "xai": ("Grok", "https://api.x.ai/v1", "openai", "https://console.x.ai", "grok-4"),
-    "groq": (
-        "Groq",
-        "https://api.groq.com/openai/v1",
+    "anthropic": (
+        "Anthropic",
+        "https://api.anthropic.com/v1",
+        "anthropic",
+        "https://console.anthropic.com",
+        "claude-3-5-sonnet-20241022",
+    ),
+    "deepseek": (
+        "DeepSeek",
+        "https://api.deepseek.com/v1",
         "openai",
-        "https://console.groq.com/keys",
-        "llama-3.3-70b-versatile",
+        "https://platform.deepseek.com/api-keys",
+        "deepseek-chat",
+    ),
+    "xai": (
+        "xAI (Grok)",
+        "https://api.x.ai/v1",
+        "openai",
+        "https://console.x.ai",
+        "grok-4",
     ),
     "openrouter": (
         "OpenRouter",
@@ -57,19 +70,47 @@ PROVIDERS: dict[str, tuple[str, str, str, str, str]] = {
         "https://openrouter.ai/keys",
         "google/gemini-2.5-flash",
     ),
-    "anthropic": (
-        "Claude",
-        "https://api.anthropic.com/v1",
-        "anthropic",
-        "https://console.anthropic.com",
-        "",
+    "mistral": (
+        "Mistral AI",
+        "https://api.mistral.ai/v1",
+        "openai",
+        "https://console.mistral.ai/api-keys",
+        "mistral-large-latest",
+    ),
+    "groq": (
+        "Groq",
+        "https://api.groq.com/openai/v1",
+        "openai",
+        "https://console.groq.com/keys",
+        "llama-3.3-70b-versatile",
+    ),
+    "perplexity": (
+        "Perplexity",
+        "https://api.perplexity.ai",
+        "openai",
+        "https://www.perplexity.ai/settings/api",
+        "llama-3.1-sonar-small-128k-online",
+    ),
+    "cohere": (
+        "Cohere",
+        "https://api.cohere.ai/v1",
+        "openai",
+        "https://dashboard.cohere.com/api-keys",
+        "command-r-plus-08-2024",
     ),
     "ollama": (
-        "Ollama (on this machine)",
+        "Ollama (Local Models)",
         "http://127.0.0.1:11434/v1",
         "openai",
         "https://ollama.com",
         "llama3.1",
+    ),
+    "azure-openai": (
+        "Azure OpenAI",
+        "",
+        "openai",
+        "https://learn.microsoft.com/azure/ai-services/openai/how-to/create-resource",
+        "gpt-4o",
     ),
     "custom": ("Custom (OpenAI-compatible)", "", "openai", "", ""),
 }
