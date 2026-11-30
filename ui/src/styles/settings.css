@@ -57,8 +57,163 @@ button.chip:hover {
 
 .platform-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s4);
+}
+
+.platform-card {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  transition: border-color var(--ease);
+}
+.platform-card.expanded {
+  border-color: var(--border-input);
+}
+
+.platform-header {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  min-width: 0;
+  padding: var(--s5);
+}
+.platform-logo {
+  display: grid;
+  place-items: center;
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.platform-logo svg {
+  width: 28px;
+  height: 28px;
+}
+.platform-logo.youtube {
+  background: color-mix(in srgb, var(--brand-youtube) 12%, var(--surface-2));
+}
+.platform-logo.instagram {
+  color: var(--text-primary);
+  background: linear-gradient(
+    135deg,
+    var(--brand-instagram-purple),
+    var(--brand-instagram-pink) 56%,
+    var(--brand-instagram-amber)
+  );
+}
+.platform-logo.tiktok {
+  background: var(--brand-tiktok-dark);
+}
+.platform-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.platform-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.platform-heading > p {
+  margin-top: var(--s1);
+}
+.platform-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: var(--s2);
+  min-height: 40px;
+  padding: var(--s2) var(--s4);
+  border: 1px solid var(--primary-pressed);
+  border-radius: var(--r-md);
+  background: var(--primary-500);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 650;
+  transition:
+    background-color var(--ease),
+    border-color var(--ease),
+    color var(--ease);
+}
+.platform-toggle:hover {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+.platform-chevron {
+  transition: transform var(--ease);
+}
+.platform-toggle[aria-expanded="true"] .platform-chevron {
+  transform: rotate(180deg);
+}
+
+.platform-setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: var(--s5);
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.platform-setup[hidden] {
+  display: none;
+}
+.platform-guide {
+  max-width: 75ch;
+  color: var(--text-secondary);
+}
+.platform-guide a {
+  color: var(--primary-400);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.platform-guide a:hover {
+  color: var(--primary-hover);
+}
+.platform-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding-left: 22px;
+}
+.platform-steps li {
+  padding-left: var(--s1);
+}
+.platform-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s4);
+}
+.platform-fields.instagram {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.platform-access-note,
+.platform-https-warning {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+.platform-access-note strong {
+  font-size: var(--text-md);
+}
+.platform-access-note p {
+  max-width: 75ch;
+  color: var(--text-secondary);
+}
+.platform-https-warning {
+  border-color: var(--accent-amber);
+  color: var(--text-secondary);
+}
+.platform-https-warning code {
+  color: var(--text-primary);
 }
 
 .code-line {
@@ -94,4 +249,27 @@ a.btn-secondary {
 }
 a.btn-primary:hover {
   text-decoration: none;
+}
+
+@media (max-width: 640px) {
+  .platform-header {
+    flex-wrap: wrap;
+  }
+  .platform-logo {
+    flex-basis: 48px;
+    width: 48px;
+    height: 48px;
+  }
+  .platform-heading {
+    flex-basis: calc(100% - 48px - var(--s4));
+  }
+  .platform-toggle {
+    margin-left: auto;
+  }
+  .platform-setup {
+    padding: var(--s4);
+  }
+  .platform-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

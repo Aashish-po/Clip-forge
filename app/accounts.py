@@ -43,7 +43,7 @@ SETTING_DEFAULTS: dict[str, Any] = {
 YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
 IG = "https://graph.instagram.com"
 IG_UPLOAD = "https://rupload.facebook.com/ig-api-upload/v21.0"
-IG_SCOPES = "instagram_business_basic,instagram_business_content_publish"
+IG_GRAPH = "https://graph.facebook.com/v27.0"
 TT = "https://open.tiktokapis.com/v2"
 TT_SCOPES = "user.info.basic,video.publish"
 PLATFORM_NAMES = {"youtube": "YouTube", "instagram": "Instagram", "tiktok": "TikTok"}
@@ -137,8 +137,26 @@ def app_keys(name: str) -> tuple[str, str]:
     return (config.env(id_env) or "").strip(), (config.env(secret_env) or "").strip()
 
 
+def instagram_login_config_id() -> str:
+    saved = _apps_saved().get("instagram") or {}
+    return str(
+        saved.get("login_config_id")
+        or config.env("CLIPGRID_IG_LOGIN_CONFIG_ID")
+        or ""
+    ).strip()
+
+
 def can_connect(platform: str) -> bool:
-    return all(app_keys(APP_FOR[platform]))
+    if platform not in APP_FOR:
+        return False
+    ready = all(app_keys(APP_FOR[platform]))
+    if platform == "instagram":
+        return (
+            ready
+            and bool(instagram_login_config_id())
+            and config.PUBLIC_URL.startswith("https://")
+        )
+    return ready
 
 
 def redirect_for(platform: str) -> str:
@@ -150,11 +168,17 @@ def apps_public() -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for platform, name in APP_FOR.items():
         cid, secret = app_keys(name)
+        login_config_id = instagram_login_config_id() if platform == "instagram" else ""
         out[platform] = {
-            "ready": bool(cid and secret),
+            "ready": bool(cid and secret and (platform != "instagram" or login_config_id)),
             "id_label": APPS[name][0],
             "secret_label": APPS[name][1],
             "id_hint": cid[:6] + "…" if len(cid) > 10 else cid,
+            "login_config_id_hint": (
+                login_config_id[:6] + "…"
+                if len(login_config_id) > 10
+                else login_config_id
+            ),
             "redirect": redirect_for(platform),
             "https": config.PUBLIC_URL.startswith("https://"),
             "from_dashboard": bool((_apps_saved().get(name) or {}).get("id")),
@@ -162,12 +186,15 @@ def apps_public() -> dict[str, dict[str, Any]]:
     return out
 
 
-def save_app(platform: str, cid: str, secret: str) -> dict[str, dict[str, Any]]:
-    """Save the server's app for a platform, from the dashboard. An empty secret keeps the saved one."""
+def save_app(
+    platform: str, cid: str, secret: str, login_config_id: str = ""
+) -> dict[str, dict[str, Any]]:
+    """Save platform credentials. Blank values keep existing settings."""
     if platform not in APP_FOR:
         raise ValueError("Unknown platform.")
     name = APP_FOR[platform]
     cid, secret = str(cid or "").strip()[:200], str(secret or "").strip()[:300]
+    login_config_id = str(login_config_id or "").strip()[:200]
     old = _apps_saved().get(name) or {}
     if not cid and not secret:
         raise ValueError(f"Paste the {APPS[name][0]} and {APPS[name][1]}.")
@@ -178,9 +205,17 @@ def save_app(platform: str, cid: str, secret: str) -> dict[str, dict[str, Any]]:
         secret = str(old.get("secret") or "")
     if not secret:
         raise ValueError(f"Paste the {APPS[name][1]} too.")
+    if platform == "instagram":
+        login_config_id = login_config_id or instagram_login_config_id()
+        if not login_config_id:
+            raise ValueError("Paste the Facebook Login for Business configuration ID.")
+        if not re.fullmatch(r"\d{4,200}", login_config_id):
+            raise ValueError("Paste the numeric configuration ID from Meta for Developers.")
     with _lock:
         data = dict(_apps_saved())
         data[name] = {"id": cid, "secret": secret}
+        if platform == "instagram":
+            data[name]["login_config_id"] = login_config_id
         tmp = _apps_file().with_suffix(".tmp")
         tmp.write_text(json.dumps(data), encoding="utf-8")
         try:
@@ -215,6 +250,10 @@ def connect_url(platform: str) -> str:
     """Where the Connect button sends the browser: the platform's own sign-in page."""
     if platform not in APP_FOR:
         raise ValueError("Unknown platform.")
+    if platform == "instagram" and not config.PUBLIC_URL.startswith("https://"):
+        raise ValueError(
+            "Instagram requires an HTTPS public URL. Set CLIPGRID_PUBLIC_URL to your HTTPS domain or tunnel."
+        )
     if not can_connect(platform):
         raise ValueError(
             f"Connecting {PLATFORM_NAMES[platform]} isn't set up on this server yet."
@@ -234,12 +273,13 @@ def connect_url(platform: str) -> str:
             }
         )
     if platform == "instagram":
-        return "https://www.instagram.com/oauth/authorize?" + urlencode(
+        return "https://www.facebook.com/v27.0/dialog/oauth?" + urlencode(
             {
                 "client_id": cid,
                 "redirect_uri": redirect,
                 "response_type": "code",
-                "scope": IG_SCOPES,
+                "config_id": instagram_login_config_id(),
+                "override_default_response_type": "true",
                 "state": state,
             }
         )
@@ -553,16 +593,15 @@ def youtube_views(acc: dict[str, Any], ids: list[str]) -> dict[str, int]:
     return out
 
 
-# ------------------------------------------------------------------ Instagram (Instagram Login, professional accounts)
+# ------------------------------------------------------------------ Instagram (Facebook Login for Business)
 def _instagram_finish(code: str) -> dict[str, Any]:
     cid, secret = app_keys("instagram")
     short: dict[str, Any] = _check(
-        httpx.post(
-            "https://api.instagram.com/oauth/access_token",
-            data={
+        httpx.get(
+            f"{IG_GRAPH}/oauth/access_token",
+            params={
                 "client_id": cid,
                 "client_secret": secret,
-                "grant_type": "authorization_code",
                 "redirect_uri": redirect_for("instagram"),
                 "code": code,
             },
@@ -570,27 +609,83 @@ def _instagram_finish(code: str) -> dict[str, Any]:
         ),
         "Instagram sign-in",
     ).json()
-    if isinstance(short.get("data"), list) and short["data"]:
-        short = short["data"][0]
-    if "instagram_business_content_publish" not in str(
-        short.get("permissions", "instagram_business_content_publish")
-    ):
-        raise ValueError(
-            "ClipGrid needs permission to publish. Connect again and leave every box ticked."
-        )
+    short_token = str(short.get("access_token") or "")
+    if not short_token:
+        raise RuntimeError("Meta did not return an Instagram access token.")
     long: dict[str, Any] = _check(
         httpx.get(
-            f"{IG}/access_token",
+            f"{IG_GRAPH}/oauth/access_token",
             params={
-                "grant_type": "ig_exchange_token",
+                "grant_type": "fb_exchange_token",
+                "client_id": cid,
                 "client_secret": secret,
-                "access_token": short["access_token"],
+                "fb_exchange_token": short_token,
             },
             timeout=30,
         ),
-        "Keeping the Instagram sign-in",
+        "Extending the Instagram sign-in",
     ).json()
-    return _instagram_save(str(long["access_token"]))
+    user_token = str(long.get("access_token") or short_token)
+    pages: dict[str, Any] = _check(
+        httpx.get(
+            f"{IG_GRAPH}/me/accounts",
+            params={
+                "fields": "id,name,access_token,instagram_business_account{id,username}",
+            },
+            headers={"Authorization": f"Bearer {user_token}"},
+            timeout=30,
+        ),
+        "Finding the Instagram account",
+    ).json()
+    linked: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    page_data = pages.get("data")
+    for page in page_data if isinstance(page_data, list) else []:
+        instagram = page.get("instagram_business_account")
+        if isinstance(instagram, dict) and instagram.get("id"):
+            linked.append((page, instagram))
+    if not linked:
+        raise ValueError(
+            "No Instagram professional account is linked to a Facebook Page you can access. Link a Creator or Business account to a Page, then connect again."
+        )
+    if len(linked) > 1:
+        raise ValueError(
+            "More than one Instagram account is linked to your Facebook Pages. Limit the Meta configuration to the Page you want to connect, then try again."
+        )
+    page, instagram = linked[0]
+    account_type = str(instagram.get("account_type") or "")
+    return _instagram_save_business(
+        instagram=instagram,
+        page=page,
+        token=str(page.get("access_token") or user_token),
+        account_type=account_type,
+    )
+
+
+def _instagram_save_business(
+    instagram: dict[str, Any],
+    page: dict[str, Any],
+    token: str,
+    account_type: str,
+) -> dict[str, Any]:
+    user_id = str(instagram["id"])
+    username = str(instagram.get("username") or user_id)
+    acc: dict[str, Any] = {
+        "id": f"ig_{user_id}",
+        "platform": "instagram",
+        "name": "@" + username,
+        "added": time.time(),
+        "user_id": user_id,
+        "token": token,
+        "token_time": time.time(),
+        "auth_type": "facebook_login_business",
+        "page_id": str(page.get("id") or ""),
+        "detail": {
+            "BUSINESS": "Business account",
+            "MEDIA_CREATOR": "Creator account",
+        }.get(account_type.upper(), "Professional account"),
+    }
+    _put(acc)
+    return acc
 
 
 def _instagram_save(token: str) -> dict[str, Any]:
@@ -612,6 +707,7 @@ def _instagram_save(token: str) -> dict[str, Any]:
         "user_id": str(me["user_id"]),
         "token": token,
         "token_time": time.time(),
+        "auth_type": "instagram_login",
         "detail": {
             "BUSINESS": "Business account",
             "MEDIA_CREATOR": "Creator account",
@@ -627,6 +723,8 @@ def instagram_add(token: str) -> dict[str, Any]:
 
 
 def _ig_token(acc: dict[str, Any]) -> str:
+    if acc.get("auth_type") == "facebook_login_business":
+        return str(acc["token"])
     if (
         time.time() - acc.get("token_time", 0) > 7 * 86400
     ):  # tokens last 60 days; refresh weekly
@@ -647,6 +745,14 @@ def _ig_token(acc: dict[str, Any]) -> str:
     return str(acc["token"])
 
 
+def _ig_api(acc: dict[str, Any]) -> str:
+    return (
+        IG_GRAPH
+        if acc.get("auth_type") == "facebook_login_business"
+        else IG
+    )
+
+
 def instagram_upload(
     acc: dict[str, Any], path: Path, caption: str, job_id: str = ""
 ) -> tuple[str, str]:
@@ -655,11 +761,17 @@ def instagram_upload(
     token = _ig_token(acc)
     auth = {"Authorization": f"Bearer {token}"}
     uid = acc["user_id"]
+    api = _ig_api(acc)
+    business_login = acc.get("auth_type") == "facebook_login_business"
+    if business_login and (not config.PUBLIC_URL.startswith("https://") or not job_id):
+        raise ValueError(
+            "Instagram publishing needs a public HTTPS URL and a clip job. Set CLIPGRID_PUBLIC_URL to your HTTPS domain or tunnel."
+        )
     box: dict[str, Any]
     if config.PUBLIC_URL.startswith("https://") and job_id:
         box = _check(
             httpx.post(
-                f"{IG}/{uid}/media",
+                f"{api}/{uid}/media",
                 data={
                     "media_type": "REELS",
                     "video_url": clip_link(job_id, path.name),
@@ -674,7 +786,7 @@ def instagram_upload(
     else:
         box = _check(
             httpx.post(
-                f"{IG}/{uid}/media",
+                f"{api}/{uid}/media",
                 data={
                     "media_type": "REELS",
                     "upload_type": "resumable",
@@ -704,7 +816,7 @@ def instagram_upload(
     for _ in range(90):
         st = _check(
             httpx.get(
-                f"{IG}/{box['id']}",
+                f"{api}/{box['id']}",
                 params={"fields": "status_code,status"},
                 headers=auth,
                 timeout=30,
@@ -722,7 +834,7 @@ def instagram_upload(
         raise RuntimeError("Instagram took too long to process the video.")
     pub: dict[str, Any] = _check(
         httpx.post(
-            f"{IG}/{uid}/media_publish",
+            f"{api}/{uid}/media_publish",
             data={"creation_id": box["id"]},
             headers=auth,
             timeout=60,
@@ -733,7 +845,7 @@ def instagram_upload(
     try:
         link = str(
             httpx.get(
-                f"{IG}/{pub['id']}",
+                f"{api}/{pub['id']}",
                 params={"fields": "permalink"},
                 headers=auth,
                 timeout=30,
@@ -748,7 +860,7 @@ def instagram_upload(
 
 def instagram_views(acc: dict[str, Any], media_id: str) -> int | None:
     r = httpx.get(
-        f"{IG}/{media_id}/insights",
+        f"{_ig_api(acc)}/{media_id}/insights",
         params={"metric": "views"},
         headers={"Authorization": f"Bearer {_ig_token(acc)}"},
         timeout=30,

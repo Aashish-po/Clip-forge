@@ -7,6 +7,7 @@ the current user meet.
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import ipaddress
 import json
@@ -14,6 +15,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
@@ -22,19 +24,6 @@ from ipaddress import IPv4Network, IPv6Network
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode, urlparse
-
-import sqlalchemy as sa
-import uvicorn
-from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import (
-    FileResponse,
-    JSONResponse,
-    RedirectResponse,
-    Response,
-)
-
-from . import account, load
-from . import admin as admins
 from . import (
     accounts,
     ai,
@@ -55,7 +44,42 @@ from . import (
     stages,
     transcribe,
     usage,
+)  # noqa: E402
+import sqlalchemy as sa
+import uvicorn
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
 )
+
+
+def _apply_launch_arguments() -> None:
+    parser = argparse.ArgumentParser(description="Run the ClipGrid server.")
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--data")
+    parser.add_argument("--models")
+    args, _ = parser.parse_known_args()
+    for argument, variable in (
+        (args.port, "CLIPGRID_PORT"),
+        (args.data, "CLIPGRID_DATA"),
+        (args.models, "CLIPGRID_MODELS"),
+    ):
+        if argument is not None:
+            os.environ[variable] = str(argument)
+
+
+if __name__ == "__main__":
+    _apply_launch_arguments()
+
+
+from . import account, load  # noqa: E402
+from . import admin as admins  # noqa: E402
+
+# noqa: E402
+from . import launch  # noqa: E402
 from . import tools as _tools  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -181,6 +205,7 @@ def isHttpUrl(value: str) -> bool:
     """Return True if *value* is an http:// or https:// URL."""
     try:
         from urllib.parse import urlparse
+
         u = urlparse(value.strip())
         return u.scheme in ("http", "https")
     except Exception:
@@ -506,6 +531,46 @@ def _need_verified() -> None:
 
 def _back(**q: Any) -> RedirectResponse:
     return RedirectResponse("/app/settings/apps?" + urlencode(q), 303)
+
+
+# ---------------------------------------------------------------- Clipgrid as an app: an icon to open it, and closing it
+def _nothing_running() -> bool:
+    return jobs.running_now() == 0 and len(live.active()) == 0
+
+
+def _own_computer(request: Request) -> None:
+    _admin(request)
+    if (
+        config.ACCOUNTS
+        or not _on_this_computer(request)
+        or Path("/.dockerenv").exists()
+    ):
+        raise HTTPException(409, "This only works on the computer Clipgrid runs on.")
+
+
+@fastapi_app.post("/api/app/launch")
+def app_launch(request: Request) -> dict[str, Any]:
+    _own_computer(request)
+    try:
+        made = launch.create(config.PORT)
+        if not made:
+            raise RuntimeError("No shortcut location was returned.")
+        return {"made": made}
+    except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+        logger.exception("Could not create ClipGrid shortcut")
+        raise HTTPException(500, "ClipGrid couldn't create the shortcut.") from e
+
+
+@fastapi_app.post("/api/app/quit")
+def app_quit(request: Request) -> dict[str, Any]:
+    _own_computer(request)
+    if not _nothing_running():
+        raise HTTPException(
+            409,
+            "Something is still recording or being made. Stop it, or wait for it to finish.",
+        )
+    threading.Timer(1.0, os._exit, args=(0,)).start()
+    return {"ok": True}
 
 
 # ================================================================ pages
@@ -1799,7 +1864,9 @@ def ai_usage() -> dict[str, Any]:
 
 
 @fastapi_app.post("/api/ai/models")
-def list_ai_models(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def list_ai_models(
+    request: Request, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
     _admin(request)
     provider = str(body.get("provider", "")).strip()
     key = str(body.get("key", "")).strip()
@@ -1893,18 +1960,14 @@ def update_app(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, 
     platform = str(body.get("platform", "")).strip()
     client_id = str(body.get("client_id", "")).strip()
     client_secret = str(body.get("client_secret", "")).strip()
+    login_config_id = str(body.get("login_config_id", "")).strip()
     if platform not in accounts.PLATFORM_NAMES:
         raise HTTPException(400, "Unknown platform")
     try:
-        accounts.save_app(platform, client_id, client_secret)
+        accounts.save_app(platform, client_id, client_secret, login_config_id)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    return {
-        platform: {
-            "ready": True,
-            "redirect": config.PUBLIC_URL + f"/oauth/{platform}/callback",
-        }
-    }
+    return {platform: accounts.apps_public()[platform]}
 
 
 @fastapi_app.get("/oauth/{platform}/start")
@@ -2030,9 +2093,7 @@ def admin_disable(
     if not isinstance(disabled, bool):
         raise HTTPException(400, "disabled must be true or false")
     try:
-        res: dict[str, Any] = admins.set_disabled(
-            me_, _uid_ok(uid), disabled
-        )
+        res: dict[str, Any] = admins.set_disabled(me_, _uid_ok(uid), disabled)
         return res
     except admins.Refused as e:
         raise HTTPException(e.status, str(e)) from e
@@ -2154,7 +2215,9 @@ def uninstall_speech(request: Request, lang: str) -> dict[str, Any]:
 
 
 @fastapi_app.post("/api/webhooks/test")
-async def test_webhook(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+async def test_webhook(
+    request: Request, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
     _admin(request)
     url = str(body.get("url", "")).strip()
     events = body.get("events", [])
@@ -2169,7 +2232,9 @@ async def test_webhook(request: Request, body: dict[str, Any] = Body(...)) -> di
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             payload = {"events": events}
-            response = await client.post(url, json=payload, headers={"Content-Type": "application/json"})
+            response = await client.post(
+                url, json=payload, headers={"Content-Type": "application/json"}
+            )
             return {
                 "ok": response.status_code < 400,
                 "status_code": response.status_code,

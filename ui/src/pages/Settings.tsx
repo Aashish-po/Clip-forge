@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Settings as SettingsIcon,
+} from "lucide-react";
 import { apiFetch } from "../lib/api";
 import { PageHeader } from "../components/ui";
 import "../styles/settings.css";
@@ -31,6 +37,7 @@ interface AppInfo {
   id_label: string;
   secret_label: string;
   id_hint: string;
+  login_config_id_hint?: string;
   redirect: string;
   https: boolean;
   from_dashboard: boolean;
@@ -58,6 +65,56 @@ const PLATFORM_LABEL: Record<string, string> = {
   youtube: "YouTube",
   instagram: "Instagram",
   tiktok: "TikTok",
+};
+
+const PLATFORM_SETUP: Record<
+  string,
+  {
+    description: string;
+    consoleUrl: string;
+    consoleName: string;
+    steps: string[];
+    guide?: string;
+    accessNote?: string;
+  }
+> = {
+  youtube: {
+    description: "Post clips to your channel as Shorts.",
+    consoleUrl: "https://console.cloud.google.com/apis/credentials",
+    consoleName: "Google Cloud",
+    steps: [
+      "Create a project and enable YouTube Data API v3.",
+      "Create an OAuth client ID for a Web application.",
+      "Add the redirect address below under Authorised redirect URIs.",
+      "Paste the client ID and client secret here.",
+    ],
+  },
+  instagram: {
+    description:
+      "Post clips as Reels. Needs a Creator or Business account linked to a Facebook Page.",
+    consoleUrl: "https://developers.facebook.com/apps",
+    consoleName: "Meta for Developers",
+    guide: "To let people connect Instagram, register this server once with",
+    steps: [
+      "Create a Business app with the Manage messaging & content on Instagram use case.",
+      "Under Facebook Login for Business → Configurations, create a User access token configuration with instagram_basic, instagram_content_publish, pages_read_engagement, and pages_show_list (needed to find linked Pages).",
+      "Under Facebook Login for Business → Settings, add the redirect address below as a valid OAuth redirect URI.",
+      "Paste your app ID, app secret, and configuration ID here.",
+    ],
+    accessNote:
+      "Leave the Meta app in Development mode until Meta approves it. While it is in Development mode, only people with a role on the app can connect. Switch the app to Live in Meta for Developers after approval.",
+  },
+  tiktok: {
+    description: "Publish clips to your TikTok account.",
+    consoleUrl: "https://developers.tiktok.com/apps",
+    consoleName: "TikTok for Developers",
+    steps: [
+      "Create an app in TikTok for Developers.",
+      "Add Login Kit and Content Posting API to your app.",
+      "Register the redirect address below in your app settings.",
+      "Paste your client key and client secret here.",
+    ],
+  },
 };
 
 const WEBHOOK_EVENTS = [
@@ -98,7 +155,13 @@ function Notice({ message }: { message: Message }) {
   );
 }
 
-function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+function LoadError({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
   return (
     <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
       <span>{message}</span>
@@ -127,7 +190,9 @@ function AiProviderCard({
     state.provider || state.providers[0]?.id || "",
   );
   const [providerName, setProviderName] = useState(
-    (state.providers.find((p) => p.id === state.provider)?.label) ?? (state.provider ?? ""),
+    state.providers.find((p) => p.id === state.provider)?.label ??
+      state.provider ??
+      "",
   );
   const [key, setKey] = useState("");
   const [models, setModels] = useState(
@@ -148,13 +213,17 @@ function AiProviderCard({
 
   const keyMissing = needsKey && !key.trim() && !keyOnFile;
   const modelsMissing = provider !== "ollama" && modelList.length === 0;
-  const baseMissing = (provider === "custom" || provider === "azure-openai") ? !baseUrl.trim() : false;
-  const canSubmit = !!provider && !keyMissing && !modelsMissing && !baseMissing && busy === null;
-  const canFetch =
+  const baseMissing =
+    provider === "custom" || provider === "azure-openai"
+      ? !baseUrl.trim()
+      : false;
+  const canSubmit =
     !!provider &&
     !keyMissing &&
+    !modelsMissing &&
     !baseMissing &&
     busy === null;
+  const canFetch = !!provider && !keyMissing && !baseMissing && busy === null;
 
   const changeProvider = (id: string) => {
     setProvider(id);
@@ -165,7 +234,9 @@ function AiProviderCard({
     setMessage(null);
     const option = state.providers.find((p) => p.id === id);
     setProviderName(option?.label ?? id);
-    setModels(id === state.provider ? state.models.join(", ") : (option?.models ?? ""));
+    setModels(
+      id === state.provider ? state.models.join(", ") : (option?.models ?? ""),
+    );
   };
 
   const toggleModel = (m: string) => {
@@ -192,7 +263,10 @@ function AiProviderCard({
       setKey("");
       return true;
     } catch (err: unknown) {
-      setMessage({ tone: "error", text: errText(err, "Failed to save provider") });
+      setMessage({
+        tone: "error",
+        text: errText(err, "Failed to save provider"),
+      });
       return false;
     }
   };
@@ -220,14 +294,22 @@ function AiProviderCard({
         });
         setMessage(
           result.ok && result.ok_result
-            ? { tone: "ok", text: `Connection works. Model: ${result.model || "default"}.` }
+            ? {
+                tone: "ok",
+                text: `Connection works. Model: ${result.model || "default"}.`,
+              }
             : {
                 tone: "error",
-                text: result.error || "Saved, but the provider didn’t confirm the connection.",
+                text:
+                  result.error ||
+                  "Saved, but the provider didn’t confirm the connection.",
               },
         );
       } catch (err: unknown) {
-        setMessage({ tone: "error", text: `Saved, but the test failed: ${errText(err, "unknown error")}` });
+        setMessage({
+          tone: "error",
+          text: `Saved, but the test failed: ${errText(err, "unknown error")}`,
+        });
       }
     }
     setBusy(null);
@@ -254,7 +336,10 @@ function AiProviderCard({
           : { tone: "error", text: "The provider returned no models." },
       );
     } catch (err: unknown) {
-      setMessage({ tone: "error", text: errText(err, "Couldn’t fetch models") });
+      setMessage({
+        tone: "error",
+        text: errText(err, "Couldn’t fetch models"),
+      });
     } finally {
       setBusy(null);
     }
@@ -347,7 +432,11 @@ function AiProviderCard({
                 spellCheck={false}
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
-                placeholder={keyOnFile ? `Saved (ends in ${state.key_hint})` : "Paste your API key"}
+                placeholder={
+                  keyOnFile
+                    ? `Saved (ends in ${state.key_hint})`
+                    : "Paste your API key"
+                }
                 aria-invalid={keyMissing && key !== ""}
               />
               <span className="field-hint">
@@ -370,9 +459,7 @@ function AiProviderCard({
                 onChange={(e) => setBaseUrl(e.target.value)}
                 placeholder="https://your-host/openai/deployments/your-model"
               />
-              <span className="field-hint">
-                OpenAI-compatible endpoint.
-              </span>
+              <span className="field-hint">OpenAI-compatible endpoint.</span>
             </div>
           )}
         </div>
@@ -434,7 +521,8 @@ function AiProviderCard({
             </div>
             {matches.length > visible.length && (
               <span className="field-hint">
-                Showing {visible.length} of {matches.length}. Type to narrow the list.
+                Showing {visible.length} of {matches.length}. Type to narrow the
+                list.
               </span>
             )}
           </div>
@@ -474,11 +562,20 @@ function PlatformCard({
   const label = PLATFORM_LABEL[platform] ?? platform;
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
+  const [loginConfigId, setLoginConfigId] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message>(null);
   const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const setup = PLATFORM_SETUP[platform];
 
-  const canSave = clientId.trim() !== "" && secret.trim() !== "" && !busy;
+  const canSave =
+    clientId.trim() !== "" &&
+    secret.trim() !== "" &&
+    (platform !== "instagram" ||
+      loginConfigId.trim() !== "" ||
+      Boolean(info.login_config_id_hint)) &&
+    !busy;
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -486,20 +583,28 @@ function PlatformCard({
     setBusy(true);
     setMessage(null);
     try {
-      const res = await apiFetch<Record<string, Partial<AppInfo>>>("/api/apps", {
-        method: "PUT",
-        body: JSON.stringify({
-          platform,
-          client_id: clientId.trim(),
-          client_secret: secret.trim(),
-        }),
-      });
+      const res = await apiFetch<Record<string, Partial<AppInfo>>>(
+        "/api/apps",
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            platform,
+            client_id: clientId.trim(),
+            client_secret: secret.trim(),
+            login_config_id: loginConfigId.trim(),
+          }),
+        },
+      );
       onSaved(platform, res[platform] ?? { ready: true });
       setClientId("");
       setSecret("");
+      setLoginConfigId("");
       setMessage({ tone: "ok", text: "Credentials saved." });
     } catch (err: unknown) {
-      setMessage({ tone: "error", text: errText(err, "Failed to save credentials") });
+      setMessage({
+        tone: "error",
+        text: errText(err, "Failed to save credentials"),
+      });
     } finally {
       setBusy(false);
     }
@@ -511,80 +616,265 @@ function PlatformCard({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      setMessage({ tone: "error", text: "Couldn’t copy. Select the address and copy it manually." });
+      setMessage({
+        tone: "error",
+        text: "Couldn’t copy. Select the address and copy it manually.",
+      });
     }
   };
 
   return (
-    <div className="subcard">
-      <div className="row between">
-        <h3 className="card-title">{label}</h3>
-        <span className={`chip${info.ready ? " ok" : ""}`}>
-          {info.ready ? "Credentials saved" : "Not set up"}
-        </span>
-      </div>
-
-      <div className="field">
-        <span className="field-label">Redirect URI</span>
-        <div className="code-line">
-          <code title={info.redirect}>{info.redirect}</code>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => void copyRedirect()}>
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <span className="field-hint">
-          Register this exact address in the {label} developer console. 127.0.0.1 and localhost
-          are different.
-        </span>
-      </div>
-
-      <form className="stack" onSubmit={(e) => void handleSave(e)} noValidate>
-        <div className="field">
-          <label htmlFor={`${platform}-id`}>{info.id_label}</label>
-          <input
-            id={`${platform}-id`}
-            className="input"
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            value={clientId}
-            onChange={(e) => setClientId(e.target.value)}
-            placeholder={info.ready ? "Saved. Enter a new value to replace." : ""}
-          />
-          {info.id_hint && <span className="field-hint">{info.id_hint}</span>}
-        </div>
-        <div className="field">
-          <label htmlFor={`${platform}-secret`}>{info.secret_label}</label>
-          <input
-            id={`${platform}-secret`}
-            className="input"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
-            placeholder={info.ready ? "Saved. Enter a new value to replace." : ""}
-          />
-        </div>
-
-        <Notice message={message} />
-
-        <div className="row end wrap">
-          {info.ready ? (
-            <a className="btn-secondary" href={`/oauth/${platform}/start`}>
-              Connect {label}
-            </a>
-          ) : (
-            <button type="button" className="btn-secondary" disabled>
-              Save credentials to connect
-            </button>
+    <article className={`subcard platform-card${expanded ? " expanded" : ""}`}>
+      <header className="platform-header">
+        <div
+          className={`platform-logo ${platform}`}
+          aria-label={`${label} logo`}
+          role="img"
+        >
+          {platform === "youtube" && (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="var(--brand-youtube)"
+                d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8Z"
+              />
+              <path
+                fill="var(--text-primary)"
+                d="m9.6 15.6 6.2-3.6-6.2-3.6v7.2Z"
+              />
+            </svg>
           )}
-          <button type="submit" className="btn-primary" disabled={!canSave}>
-            {busy ? "Saving…" : "Save credentials"}
-          </button>
+          {platform === "instagram" && (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect
+                x="3"
+                y="3"
+                width="18"
+                height="18"
+                rx="5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              />
+              <circle
+                cx="12"
+                cy="12"
+                r="4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              />
+              <circle cx="18" cy="6" r="1.2" fill="currentColor" />
+            </svg>
+          )}
+          {platform === "tiktok" && (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="var(--brand-tiktok-cyan)"
+                transform="translate(-.55 .3)"
+                d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.73 4.17 1.1 1.1 2.65 1.59 4.17 1.75v4.03c-1.42-.05-2.9-.35-4.2-.96-.57-.26-1.1-.6-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.8-1.36 3.94-1.32 1.93-3.63 3.18-5.97 3.22-1.44.08-2.88-.31-4.11-1.04-2.04-1.22-3.47-3.46-3.69-5.84-.02-.5-.03-1-.01-1.5.19-2.04 1.2-4.01 2.84-5.24 1.86-1.39 4.35-2.01 6.63-1.61.02 1.48-.04 2.96-.04 4.44-.99-.32-2.09-.23-3.01.25-.67.35-1.18.96-1.46 1.66-.24.59-.17 1.25-.16 1.87.25 1.72 1.91 3.16 3.66 3.02 1.16-.01 2.27-.7 2.87-1.69.19-.33.4-.68.41-1.07.1-1.78.06-3.56.07-5.34.01-4.02-.01-8.05.01-12.07z"
+              />
+              <path
+                fill="var(--brand-tiktok-red)"
+                transform="translate(.55 -.2)"
+                d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.73 4.17 1.1 1.1 2.65 1.59 4.17 1.75v4.03c-1.42-.05-2.9-.35-4.2-.96-.57-.26-1.1-.6-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.8-1.36 3.94-1.32 1.93-3.63 3.18-5.97 3.22-1.44.08-2.88-.31-4.11-1.04-2.04-1.22-3.47-3.46-3.69-5.84-.02-.5-.03-1-.01-1.5.19-2.04 1.2-4.01 2.84-5.24 1.86-1.39 4.35-2.01 6.63-1.61.02 1.48-.04 2.96-.04 4.44-.99-.32-2.09-.23-3.01.25-.67.35-1.18.96-1.46 1.66-.24.59-.17 1.25-.16 1.87.25 1.72 1.91 3.16 3.66 3.02 1.16-.01 2.27-.7 2.87-1.69.19-.33.4-.68.41-1.07.1-1.78.06-3.56.07-5.34.01-4.02-.01-8.05.01-12.07z"
+              />
+              <path
+                fill="var(--text-primary)"
+                d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.73 4.17 1.1 1.1 2.65 1.59 4.17 1.75v4.03c-1.42-.05-2.9-.35-4.2-.96-.57-.26-1.1-.6-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.8-1.36 3.94-1.32 1.93-3.63 3.18-5.97 3.22-1.44.08-2.88-.31-4.11-1.04-2.04-1.22-3.47-3.46-3.69-5.84-.02-.5-.03-1-.01-1.5.19-2.04 1.2-4.01 2.84-5.24 1.86-1.39 4.35-2.01 6.63-1.61.02 1.48-.04 2.96-.04 4.44-.99-.32-2.09-.23-3.01.25-.67.35-1.18.96-1.46 1.66-.24.59-.17 1.25-.16 1.87.25 1.72 1.91 3.16 3.66 3.02 1.16-.01 2.27-.7 2.87-1.69.19-.33.4-.68.41-1.07.1-1.78.06-3.56.07-5.34.01-4.02-.01-8.05.01-12.07z"
+              />
+            </svg>
+          )}
         </div>
-      </form>
-    </div>
+        <div className="platform-heading">
+          <div className="platform-title-row">
+            <h3 className="card-title">{label}</h3>
+            <span className={`chip${info.ready ? " ok" : ""}`}>
+              {info.ready ? "Credentials saved" : "Not set up"}
+            </span>
+          </div>
+          <p className="muted small">
+            {setup?.description ?? `Connect your ${label} account.`}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="platform-toggle"
+          aria-expanded={expanded}
+          aria-controls={`${platform}-setup`}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          <SettingsIcon size={16} aria-hidden="true" />
+          {expanded ? "Close" : info.ready ? "Manage" : "Set up"}
+          <ChevronDown
+            size={16}
+            aria-hidden="true"
+            className="platform-chevron"
+          />
+        </button>
+      </header>
+
+      <div
+        className="platform-setup"
+        id={`${platform}-setup`}
+        hidden={!expanded}
+      >
+        <p className="platform-guide">
+          {setup?.guide ??
+            `To let people connect ${label}, register this server once with `}
+          {setup && (
+            <a href={setup.consoleUrl} target="_blank" rel="noreferrer">
+              {setup.consoleName}
+            </a>
+          )}
+          . It takes about five minutes.
+        </p>
+        <ol className="platform-steps">
+          {(
+            setup?.steps ?? [
+              `Create an app in the ${label} developer portal.`,
+              "Configure OAuth for your app.",
+              "Add the redirect address below.",
+              "Enter your app credentials here.",
+            ]
+          ).map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+
+        {platform === "instagram" && !info.https && (
+          <div className="platform-https-warning" role="note">
+            Instagram requires an HTTPS redirect address. Put ClipGrid on an
+            HTTPS domain or tunnel, then set <code>CLIPGRID_PUBLIC_URL</code>{" "}
+            before connecting.
+          </div>
+        )}
+
+        {setup?.accessNote && (
+          <div className="platform-access-note">
+            <strong>Open to all users</strong>
+            <p>{setup.accessNote}</p>
+            <span className="field-hint">
+              This access setting is managed in Meta for Developers, not in
+              ClipGrid.
+            </span>
+          </div>
+        )}
+
+        <div className="field">
+          <span className="field-label">Authorised redirect URI</span>
+          <div className="code-line">
+            <code title={info.redirect}>{info.redirect}</code>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => void copyRedirect()}
+            >
+              {copied ? (
+                <Check size={15} aria-hidden="true" />
+              ) : (
+                <Copy size={15} aria-hidden="true" />
+              )}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <span className="field-hint">
+            Add this exact address in the developer console. 127.0.0.1 and
+            localhost are different.
+          </span>
+        </div>
+
+        <form className="stack" onSubmit={(e) => void handleSave(e)} noValidate>
+          <div
+            className={`platform-fields${platform === "instagram" ? " instagram" : ""}`}
+          >
+            <div className="field">
+              <label htmlFor={`${platform}-id`}>{info.id_label}</label>
+              <input
+                id={`${platform}-id`}
+                className="input"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+                placeholder={
+                  info.ready ? "Saved. Enter a new value to replace." : ""
+                }
+              />
+              {info.id_hint && (
+                <span className="field-hint">{info.id_hint}</span>
+              )}
+            </div>
+            <div className="field">
+              <label htmlFor={`${platform}-secret`}>{info.secret_label}</label>
+              <input
+                id={`${platform}-secret`}
+                className="input"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={secret}
+                onChange={(e) => setSecret(e.target.value)}
+                placeholder={
+                  info.ready ? "Saved. Enter a new value to replace." : ""
+                }
+              />
+            </div>
+            {platform === "instagram" && (
+              <div className="field">
+                <label htmlFor={`${platform}-login-config-id`}>
+                  Login configuration ID (Facebook Login for Business)
+                </label>
+                <input
+                  id={`${platform}-login-config-id`}
+                  className="input"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={loginConfigId}
+                  onChange={(e) => setLoginConfigId(e.target.value)}
+                  placeholder={
+                    info.login_config_id_hint
+                      ? "Saved. Enter a new value to replace."
+                      : ""
+                  }
+                />
+                <span className="field-hint">
+                  Facebook Login for Business → Configurations
+                  {info.login_config_id_hint
+                    ? ` · Saved ID: ${info.login_config_id_hint}`
+                    : ""}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <Notice message={message} />
+
+          <div className="row end wrap">
+            {info.ready ? (
+              platform === "instagram" && !info.https ? (
+                <button type="button" className="btn-secondary" disabled>
+                  HTTPS required to connect
+                </button>
+              ) : (
+                <a className="btn-secondary" href={`/oauth/${platform}/start`}>
+                  Connect {label}
+                </a>
+              )
+            ) : (
+              <button type="button" className="btn-secondary" disabled>
+                Save credentials to connect
+              </button>
+            )}
+            <button type="submit" className="btn-primary" disabled={!canSave}>
+              {busy ? "Saving…" : "Save credentials"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </article>
   );
 }
 
@@ -603,7 +893,9 @@ function WebhookCard() {
   const canTest = valid && events.length > 0 && !busy;
 
   const toggle = (ev: string) =>
-    setEvents((prev) => (prev.includes(ev) ? prev.filter((x) => x !== ev) : [...prev, ev]));
+    setEvents((prev) =>
+      prev.includes(ev) ? prev.filter((x) => x !== ev) : [...prev, ev],
+    );
 
   const handleTest = async () => {
     if (!canTest) return;
@@ -629,7 +921,8 @@ function WebhookCard() {
           Webhook triggers
         </h2>
         <p className="muted small">
-          Get notified at your own endpoint when clips are created or jobs finish.
+          Get notified at your own endpoint when clips are created or jobs
+          finish.
         </p>
       </div>
 
@@ -646,7 +939,9 @@ function WebhookCard() {
             placeholder="https://example.com/webhook"
             aria-invalid={showInvalid}
           />
-          {showInvalid && <span className="field-error">Enter a full http(s) address.</span>}
+          {showInvalid && (
+            <span className="field-error">Enter a full http(s) address.</span>
+          )}
         </div>
 
         <div className="field">
@@ -697,6 +992,91 @@ function WebhookCard() {
   );
 }
 
+function LocalAppCard() {
+  const [busy, setBusy] = useState<"shortcut" | "quit" | null>(null);
+  const [message, setMessage] = useState<Message>(null);
+
+  const createShortcut = async () => {
+    setBusy("shortcut");
+    setMessage(null);
+    try {
+      const result = await apiFetch<{ made: string[] }>("/api/app/launch", {
+        method: "POST",
+      });
+      setMessage({
+        tone: "ok",
+        text: `Shortcut created: ${result.made.join(", ")}`,
+      });
+    } catch (err: unknown) {
+      setMessage({
+        tone: "error",
+        text: errText(err, "Couldn’t create the shortcut"),
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const closeApp = async () => {
+    if (
+      !window.confirm(
+        "Close ClipGrid on this computer? Active recordings and jobs must finish first.",
+      )
+    ) {
+      return;
+    }
+    setBusy("quit");
+    setMessage(null);
+    try {
+      await apiFetch<{ ok: boolean }>("/api/app/quit", { method: "POST" });
+      setMessage({ tone: "ok", text: "ClipGrid is closing." });
+    } catch (err: unknown) {
+      setMessage({
+        tone: "error",
+        text: errText(err, "Couldn’t close ClipGrid"),
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section className="card stack" aria-labelledby="local-app-title">
+      <div>
+        <h2 id="local-app-title" className="card-title">
+          This computer
+        </h2>
+        <p className="muted small">
+          Create a shortcut to open ClipGrid like an app, or close it when
+          recordings and jobs are idle. These actions are available only on a
+          local, single-user install.
+        </p>
+      </div>
+
+      <Notice message={message} />
+
+      <div className="row end wrap">
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={busy !== null}
+          onClick={() => void createShortcut()}
+        >
+          {busy === "shortcut" ? "Creating…" : "Create shortcut"}
+        </button>
+        <button
+          type="button"
+          className="btn-danger"
+          disabled={busy !== null}
+          onClick={() => void closeApp()}
+        >
+          {busy === "quit" ? "Closing…" : "Close ClipGrid"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /*------------------------------------------------------------------- page*/
 
 export default function SettingsPage() {
@@ -715,12 +1095,18 @@ export default function SettingsPage() {
     setAi(
       aiRes.status === "fulfilled"
         ? { status: "ready", data: aiRes.value }
-        : { status: "error", message: errText(aiRes.reason, "Couldn’t load AI settings") },
+        : {
+            status: "error",
+            message: errText(aiRes.reason, "Couldn’t load AI settings"),
+          },
     );
     setApps(
       appsRes.status === "fulfilled"
         ? { status: "ready", data: appsRes.value }
-        : { status: "error", message: errText(appsRes.reason, "Couldn’t load connected apps") },
+        : {
+            status: "error",
+            message: errText(appsRes.reason, "Couldn’t load connected apps"),
+          },
     );
   }, []);
 
@@ -728,7 +1114,9 @@ export default function SettingsPage() {
     void load();
   }, [load]);
 
-  const connectError = new URLSearchParams(window.location.search).get("connect_error");
+  const connectError = new URLSearchParams(window.location.search).get(
+    "connect_error",
+  );
 
   return (
     <div className="page">
@@ -738,11 +1126,17 @@ export default function SettingsPage() {
       />
 
       {connectError && (
-        <Notice message={{ tone: "error", text: `Couldn’t connect: ${connectError}` }} />
+        <Notice
+          message={{ tone: "error", text: `Couldn’t connect: ${connectError}` }}
+        />
       )}
 
-      {ai.status === "loading" && <div className="card muted small">Loading AI settings…</div>}
-      {ai.status === "error" && <LoadError message={ai.message} onRetry={() => void load()} />}
+      {ai.status === "loading" && (
+        <div className="card muted small">Loading AI settings…</div>
+      )}
+      {ai.status === "error" && (
+        <LoadError message={ai.message} onRetry={() => void load()} />
+      )}
       {ai.status === "ready" && (
         <AiProviderCard
           state={ai.data}
@@ -756,12 +1150,15 @@ export default function SettingsPage() {
             Connected accounts
           </h2>
           <p className="muted small">
-            Add each platform’s developer credentials once, then connect your account to post clips.
+            Add each platform’s developer credentials once, then connect your
+            account to post clips.
           </p>
         </div>
 
         {apps.status === "loading" && <p className="muted small">Loading…</p>}
-        {apps.status === "error" && <LoadError message={apps.message} onRetry={() => void load()} />}
+        {apps.status === "error" && (
+          <LoadError message={apps.message} onRetry={() => void load()} />
+        )}
         {apps.status === "ready" && (
           <div className="platform-grid">
             {Object.entries(apps.data).map(([platform, info]) => (
@@ -772,7 +1169,13 @@ export default function SettingsPage() {
                 onSaved={(p, patch) =>
                   setApps((prev) =>
                     prev.status === "ready"
-                      ? { status: "ready", data: { ...prev.data, [p]: { ...prev.data[p], ...patch } } }
+                      ? {
+                          status: "ready",
+                          data: {
+                            ...prev.data,
+                            [p]: { ...prev.data[p], ...patch },
+                          },
+                        }
                       : prev,
                   )
                 }
@@ -783,6 +1186,7 @@ export default function SettingsPage() {
       </section>
 
       <WebhookCard />
+      <LocalAppCard />
     </div>
   );
 }

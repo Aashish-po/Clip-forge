@@ -20,6 +20,7 @@ os.environ.update(
     GOOGLE_CLIENT_FILE="",
     CLIPGRID_IG_APP_ID="",
     CLIPGRID_IG_APP_SECRET="",
+    CLIPGRID_IG_LOGIN_CONFIG_ID="",
     CLIPGRID_TIKTOK_CLIENT_KEY="",
     CLIPGRID_TIKTOK_CLIENT_SECRET="",
 )
@@ -104,13 +105,38 @@ for pf, cid in (
     ("instagram", "1234567890"),
     ("tiktok", "awtiktokkey123"),
 ):
+    if pf == "instagram":
+        missing_config = a.put(
+            "/api/apps",
+            json={
+                "platform": pf,
+                "client_id": cid,
+                "client_secret": f"{pf}-secret-value",
+            },
+            headers=ORIGIN,
+        )
+        check("Instagram setup requires its login configuration ID", missing_config.status_code, 400)
     r = a.put(
         "/api/apps",
-        json={"platform": pf, "client_id": cid, "client_secret": f"{pf}-secret-value"},
+        json={
+            "platform": pf,
+            "client_id": cid,
+            "client_secret": f"{pf}-secret-value",
+            **(
+                {"login_config_id": "123456789012345"}
+                if pf == "instagram"
+                else {}
+            ),
+        },
         headers=ORIGIN,
     )
     check(f"{pf} app saved", (r.status_code, r.json()[pf]["ready"]), (200, True))
 apps = a.get("/api/apps").json()
+check(
+    "Instagram configuration ID is saved as a hint without sending the full value",
+    apps["instagram"]["login_config_id_hint"],
+    "123456…",
+)
 check(
     "secrets are never sent back",
     any("secret-value" in json.dumps(v) for v in apps.values()),
@@ -196,21 +222,6 @@ def post(
                 "access_token": "yt-access",
                 "refresh_token": "yt-refresh",
                 "expires_in": 3600,
-            },
-        )
-    if url == "https://api.instagram.com/oauth/access_token":
-        if data["code"] != "igcode":
-            return R(400, {"error_message": "bad code"})
-        return R(
-            200,
-            {
-                "data": [
-                    {
-                        "access_token": "ig-short",
-                        "user_id": "17841",
-                        "permissions": "instagram_business_basic,instagram_business_content_publish",
-                    }
-                ]
             },
         )
     if url.endswith("/oauth/token/"):
@@ -301,6 +312,32 @@ def get(url, params=None, headers=None, timeout=None):
     calls.append(("GET", url, params, headers or {}))
     if url.endswith("/youtube/v3/channels"):
         return R(200, {"items": [{"id": "UC123", "snippet": {"title": "My Channel"}}]})
+    if url == f"{accounts.IG_GRAPH}/oauth/access_token":
+        if params.get("code") == "igcode":
+            return R(200, {"access_token": "ig-short", "expires_in": 3600})
+        if params.get("grant_type") == "fb_exchange_token":
+            return R(
+                200,
+                {"access_token": "ig-long", "expires_in": 5183944},
+            )
+    if url == f"{accounts.IG_GRAPH}/me/accounts":
+        return R(
+            200,
+            {
+                "data": [
+                    {
+                        "id": "page123",
+                        "name": "Clip Page",
+                        "access_token": "ig-page-token",
+                        "instagram_business_account": {
+                            "id": "17841",
+                            "username": "clipper",
+                            "account_type": "MEDIA_CREATOR",
+                        },
+                    }
+                ]
+            },
+        )
     if url == "https://graph.instagram.com/access_token":
         return R(
             200,
@@ -357,13 +394,23 @@ check(
 loc, back = connect(b, "instagram", "igcode#_")
 q = parse_qs(loc.query)
 check(
-    "Instagram: Instagram's own page, with publishing permission",
+    "Instagram: Meta's login page, using the saved business configuration",
     (
         loc.netloc,
         q["client_id"][0],
-        "instagram_business_content_publish" in q["scope"][0],
+        q["config_id"][0],
+        q["response_type"][0],
+        q["override_default_response_type"][0],
+        "scope" not in q,
     ),
-    ("www.instagram.com", "1234567890", True),
+    (
+        "www.facebook.com",
+        "1234567890",
+        "123456789012345",
+        "code",
+        "true",
+        True,
+    ),
 )
 check(
     "Instagram: connected, with the #_ Instagram adds to the code removed",
@@ -386,7 +433,8 @@ check(
 check(
     "tokens never reach the page",
     any(
-        t in b.get("/api/accounts").text for t in ("ig-long", "tt-access", "yt-refresh")
+        t in b.get("/api/accounts").text
+        for t in ("ig-long", "ig-page-token", "tt-access", "yt-refresh")
     ),
     False,
 )
@@ -459,6 +507,10 @@ with ctx.as_user(user.id):
         ig, jd / "clip01.mp4", "My caption", "job-12345678"
     )
     made = next(c for c in calls if c[1].endswith("/17841/media"))
+    check(
+        "Instagram: publish request uses Facebook Graph API",
+        made[1].startswith(accounts.IG_GRAPH + "/"),
+    )
     check(
         "Instagram: a Reel from the signed link",
         (made[2]["media_type"], made[2]["video_url"].startswith(BASE + "/pub/")),

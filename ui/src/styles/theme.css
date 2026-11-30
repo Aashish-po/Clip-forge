@@ -24,6 +24,13 @@
   --highlight-lime: #b9e15b;
   --accent-amber: #f0a93b;
   --brand-gradient: linear-gradient(135deg, #10b981, #22c55e);
+  --brand-youtube: #ff0033;
+  --brand-instagram-purple: #833ab4;
+  --brand-instagram-pink: #fd1d1d;
+  --brand-instagram-amber: #fcb045;
+  --brand-tiktok-cyan: #25f4ee;
+  --brand-tiktok-red: #fe2c55;
+  --brand-tiktok-dark: #101010;
 
   /* Semantic */
   --danger: #f2555a;
