@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 
 export interface User {
   id: string
@@ -17,8 +17,12 @@ export interface SyncState {
 }
 
 export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+  const headers = new Headers(options?.headers)
+  if (!(options?.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    headers,
     credentials: 'include',
     ...options,
   })
@@ -27,6 +31,83 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
     throw new Error(err.detail || err.error || `HTTP ${res.status}`)
   }
   return res.json()
+}
+
+export interface PollState<T> {
+  data: T | null
+  loading: boolean
+  error: string
+  reload: () => void
+}
+
+export function usePoll<T>(
+  fn: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+  enabled = true,
+): PollState<T> {
+  const [data, setData] = useState<T | null>(null)
+  const [loading, setLoading] = useState(enabled)
+  const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const fnRef = useRef(fn)
+
+  const reload = useCallback(() => setRevision((value) => value + 1), [])
+
+  useEffect(() => {
+    fnRef.current = fn
+  }, [fn])
+
+  useEffect(() => {
+    if (!enabled) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let controller: AbortController | undefined
+
+    const poll = async () => {
+      if (!active || document.visibilityState !== 'visible') return
+      const current = new AbortController()
+      controller = current
+      try {
+        const next = await fnRef.current(current.signal)
+        if (active && !current.signal.aborted) {
+          setData(next)
+          setError('')
+        }
+      } catch (reason) {
+        if (active && !current.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : 'Could not refresh this page.')
+        }
+      } finally {
+        if (active && !current.signal.aborted) {
+          setLoading(false)
+          if (document.visibilityState === 'visible') {
+            timer = setTimeout(() => void poll(), ms)
+          }
+        }
+      }
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (timer) clearTimeout(timer)
+        controller?.abort()
+      } else {
+        if (timer) clearTimeout(timer)
+        void poll()
+      }
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    if (document.visibilityState === 'visible') void poll()
+    return () => {
+      active = false
+      if (timer) clearTimeout(timer)
+      controller?.abort()
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [enabled, ms, revision])
+
+  return { data, loading: enabled && loading, error, reload }
 }
 
 export function useSync(): SyncState | null {

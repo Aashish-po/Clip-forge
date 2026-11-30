@@ -359,9 +359,9 @@
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background: transparent;
   color: var(--text-secondary);
   transition:
     background-color var(--ease),
@@ -371,7 +371,6 @@
 .theme-btn:hover {
   background: var(--surface-2);
   color: var(--text-primary);
-  border-color: var(--border-input);
 }
 .theme-btn .theme-icon {
   display: none;

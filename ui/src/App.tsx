@@ -16,6 +16,8 @@ import Signup from "./pages/Signup";
 import Reset from "./pages/Reset";
 import Legal from "./pages/Legal";
 import Logout from "./pages/Logout";
+import Discover from "./pages/Discover";
+import Campaigns from "./pages/Campaigns";
 
 export default function App() {
   return (
@@ -37,6 +39,8 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="inbox" element={<Inbox />} />
           <Route path="live" element={<LiveConsole />} />
+          <Route path="discover" element={<Discover />} />
+          <Route path="campaigns" element={<Campaigns />} />
           <Route path="studio" element={<Studio />} />
           <Route path="library" element={<Library />} />
           <Route path="autopilot" element={<Autopilot />} />

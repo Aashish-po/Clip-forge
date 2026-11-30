@@ -13,9 +13,12 @@ import {
   Scissors,
   Settings,
   Sun,
+  Telescope,
+  HandCoins,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useTheme } from "../lib/theme";
+import { apiFetch } from "../lib/api";
 import logoUrl from "../assets/logo-light.svg";
 
 interface NavItem {
@@ -34,8 +37,13 @@ const navGroups: { label: string; items: NavItem[] }[] = [
       { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true },
       { to: "/app/inbox", label: "Inbox", icon: Inbox },
       { to: "/app/live", label: "Live Console", icon: Radio },
+      { to: "/app/discover", label: "Live now", icon: Telescope },
       { to: "/app/library", label: "Library", icon: Library },
     ],
+  },
+  {
+    label: "Earn",
+    items: [{ to: "/app/campaigns", label: "Campaigns", icon: HandCoins }],
   },
   {
     label: "Produce",
@@ -62,7 +70,25 @@ export default function Layout() {
   const { theme, setTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [features, setFeatures] = useState<{ discover: boolean; campaigns: boolean } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ features?: { discover?: boolean; campaigns?: boolean } }>("/api/status")
+      .then((status) => {
+        if (active) {
+          setFeatures({
+            discover: status.features?.discover !== false,
+            campaigns: status.features?.campaigns !== false,
+          });
+        }
+      })
+      .catch(() => {
+        if (active) setFeatures({ discover: true, campaigns: true });
+      });
+    return () => { active = false; };
+  }, []);
 
   const toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
 
@@ -112,17 +138,26 @@ export default function Layout() {
         </div>
 
         <nav className="nav">
-          {navGroups.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <span className="nav-group-label">{group.label}</span>
-              {group.items.map(({ to, label, icon: Icon, end }) => (
-                <NavLink key={to} to={to} end={end} className="nav-link">
-                  <Icon size={18} strokeWidth={1.75} className="icon" aria-hidden="true" />
-                  {label}
-                </NavLink>
-              ))}
-            </div>
-          ))}
+          {navGroups.map((group) => {
+            const items = group.items.filter((item) => {
+              if (!features) return true;
+              if (item.to === "/app/discover") return features.discover;
+              if (item.to === "/app/campaigns") return features.campaigns;
+              return true;
+            });
+            if (!items.length) return null;
+            return (
+              <div className="nav-group" key={group.label}>
+                <span className="nav-group-label">{group.label}</span>
+                {items.map(({ to, label, icon: Icon, end }) => (
+                  <NavLink key={to} to={to} end={end} className="nav-link">
+                    <Icon size={18} strokeWidth={1.75} className="icon" aria-hidden="true" />
+                    {label}
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
         </nav>
 
         <div className="sidebar-foot">
