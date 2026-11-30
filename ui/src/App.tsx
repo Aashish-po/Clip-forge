@@ -35,7 +35,7 @@ export default function App() {
         <Route path="/app" element={<Layout />}>
           <Route index element={<Dashboard />} />
           <Route path="inbox" element={<Inbox />} />
-          <Route path="live" element={<LiveConsole jid="live-console" />} />
+          <Route path="live" element={<LiveConsole />} />
           <Route path="studio" element={<Studio />} />
           <Route path="library" element={<Library />} />
           <Route path="autopilot" element={<Autopilot />} />

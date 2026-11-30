@@ -17,9 +17,9 @@ export default function Logout() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#0B100E] flex flex-col items-center justify-center">
-      <div className="animate-spin rounded-full h-10 w-10 border-3 border-line border-t-[#17C37B] mb-4" />
-      <p className="text-[#8A9A94]">Logging out...</p>
+    <div className="min-h-screen bg-bg flex flex-col items-center justify-center">
+      <div className="animate-spin rounded-full h-10 w-10 border-3 border-line border-t-primary-500 mb-4" />
+      <p className="text-fg-muted">Logging out…</p>
     </div>
   );
 }

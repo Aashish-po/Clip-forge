@@ -161,21 +161,17 @@ export default function AutopilotPage() {
       </div>
 
       {errorMessage && !showScheduleModal && (
-        <div className="bg-danger border border-line text-danger rounded-lg px-4 py-3 text-sm">
+        <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
           {errorMessage}
         </div>
       )}
 
-      <div className="bg-(--surface) border border-line rounded-lg p-6">
-        <h3 className="text-xl font-bold tracking-tight text-fg mb-4">
-          Content Calendar
-        </h3>
+      <div className="card stack">
+        <h3 className="card-title">Content Calendar</h3>
         {sortedDates.length === 0 ? (
-          <div className="p-10 text-center bg-[#0B100E] rounded-xl border border-dashed border-line mt-4">
-            <h4 className="text-lg font-semibold text-[#EAF0ED] mb-2">
-              No scheduled posts
-            </h4>
-            <p className="text-fg-secondary text-sm">
+          <div className="empty">
+            <h4>No scheduled posts</h4>
+            <p className="muted small">
               Click &ldquo;+ Schedule New Post&rdquo; to add items to your
               calendar.
             </p>
@@ -202,17 +198,17 @@ export default function AutopilotPage() {
                       return (
                         <div
                           key={item.id}
-                          className="bg-[#0B100E] border border-line rounded-lg p-4 flex flex-col justify-between"
+                          className="bg-bg border border-line rounded-lg p-4 flex flex-col justify-between"
                         >
                           <div>
-                            <div className="flex items-center justify-between text-xs text-[#8A9A94] mb-1">
+                            <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
                               <span>{item.platform.toUpperCase()}</span>
                               <span className="capitalize">{item.status}</span>
                             </div>
-                            <p className="text-base font-medium text-[#EAF0ED] mb-2">
+                            <p className="text-base font-medium text-fg mb-2">
                               {item.title}
                             </p>
-                            <p className="text-sm text-[#657770]">
+                            <p className="text-sm text-fg-muted">
                               {Number.isNaN(timeObj.getTime())
                                 ? item.scheduledTime
                                 : timeObj.toLocaleTimeString("en-US", {
@@ -226,10 +222,10 @@ export default function AutopilotPage() {
                               type="button"
                               onClick={() => void handleCancelSchedule(item.id)}
                               disabled={actionLoading === `cancel-${item.id}`}
-                              className="text-danger text-sm hover:text-[#FF7B7F] disabled:opacity-50"
+                              className="text-danger text-sm hover:opacity-80 disabled:opacity-50"
                             >
                               {actionLoading === `cancel-${item.id}`
-                                ? "Cancelling..."
+                                ? "Cancelling…"
                                 : "Cancel"}
                             </button>
                           </div>
@@ -246,15 +242,13 @@ export default function AutopilotPage() {
 
       {showScheduleModal && (
         <div className="fixed inset-0 bg-black/75 flex items-center justify-center z-50">
-          <div className="bg-[#121916] border border-line rounded-lg p-8 w-full max-w-md">
-            <h3 className="text-xl font-bold tracking-tight text-[#EAF0ED] mb-6">
-              Schedule New Post
-            </h3>
-            <form onSubmit={handleScheduleSubmit} className="space-y-4">
+          <div className="card w-full max-w-md stack">
+            <h3 className="card-title">Schedule New Post</h3>
+            <form onSubmit={handleScheduleSubmit} className="stack">
               <div>
                 <label
                   htmlFor="title"
-                  className="block text-sm font-medium text-[#EAF0ED] mb-1"
+                  className="block text-sm font-medium text-fg mb-1"
                 >
                   Title
                 </label>
@@ -265,14 +259,14 @@ export default function AutopilotPage() {
                   onChange={(e) =>
                     setNewItem({ ...newItem, title: e.target.value })
                   }
-                  className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line"
+                  className="input"
                   required
                 />
               </div>
               <div>
                 <label
                   htmlFor="platform"
-                  className="block text-sm font-medium text-[#EAF0ED] mb-1"
+                  className="block text-sm font-medium text-fg mb-1"
                 >
                   Platform
                 </label>
@@ -285,7 +279,7 @@ export default function AutopilotPage() {
                       platform: e.target.value as Platform,
                     })
                   }
-                  className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line"
+                  className="input"
                   required
                 >
                   <option value="youtube">YouTube</option>
@@ -296,7 +290,7 @@ export default function AutopilotPage() {
               <div>
                 <label
                   htmlFor="scheduledTime"
-                  className="block text-sm font-medium text-[#EAF0ED] mb-1"
+                  className="block text-sm font-medium text-fg mb-1"
                 >
                   Scheduled Time
                 </label>
@@ -307,27 +301,27 @@ export default function AutopilotPage() {
                   onChange={(e) =>
                     setNewItem({ ...newItem, scheduledTime: e.target.value })
                   }
-                  className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line"
+                  className="input"
                   required
                 />
               </div>
               {errorMessage && (
                 <p className="text-xs text-danger">{errorMessage}</p>
               )}
-              <div className="flex justify-end gap-3 mt-6">
+              <div className="row end">
                 <button
                   type="button"
                   onClick={() => setShowScheduleModal(false)}
-                  className="px-4 py-2 text-sm font-medium rounded-md text-[#EAF0ED] border border-line hover:bg-[#26312D]"
+                  className="btn-secondary"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={actionLoading === "schedule"}
-                  className="bg-primary-400 hover:bg-[#2FD38C] text-ink font-semibold px-5 py-2 rounded-md text-sm transition-colors disabled:opacity-50"
+                  className="btn-primary"
                 >
-                  {actionLoading === "schedule" ? "Scheduling..." : "Schedule"}
+                  {actionLoading === "schedule" ? "Scheduling…" : "Schedule"}
                 </button>
               </div>
             </form>

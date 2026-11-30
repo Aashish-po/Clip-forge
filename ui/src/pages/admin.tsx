@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../lib/api";
+import { PageHeader } from "../components/ui";
 
 interface AdminUserRow {
   id: string;
@@ -163,42 +164,35 @@ export default function Admin() {
 
   return (
     <div className="min-h-screen bg-bg text-fg p-6">
-      <div className="max-w-6xl mx-auto space-y-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-fg">
-              Admin Panel
-            </h1>
-            <p className="text-sm text-fg-secondary mt-1">
-              Manage accounts, server storage, and local speech models.
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => void loadAdminData()}
-              disabled={loading}
-              className="px-4 py-2 rounded-lg bg-(--surface) border border-line text-sm text-fg hover:border-line transition-colors disabled:opacity-50"
-            >
-              Refresh
-            </button>
-            <Link
-              to="/app"
-              className="px-4 py-2 rounded-lg bg-primary-400 text-ink text-sm font-semibold hover:text-primary-hover transition-colors"
-            >
-              Back to App
-            </Link>
-          </div>
-        </div>
+      <div className="page" style={{ margin: "0 auto" }}>
+        <PageHeader
+          title="Admin Panel"
+          subtitle="Manage accounts, server storage, and local speech models."
+          actions={
+            <div className="row">
+              <button
+                type="button"
+                onClick={() => void loadAdminData()}
+                disabled={loading}
+                className="btn-secondary"
+              >
+                Refresh
+              </button>
+              <Link to="/app" className="btn-primary">
+                Back to App
+              </Link>
+            </div>
+          }
+        />
 
         {error && (
-          <div className="bg-danger border border-line text-danger rounded-lg p-4 text-sm">
+          <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
             {error}
           </div>
         )}
 
         {notice && (
-          <div className="bg-primary-400 border border-line text-primary-400 rounded-lg p-4 text-sm">
+          <div className="notice ok" role="status" style={{ maxWidth: "none" }}>
             {notice}
           </div>
         )}
@@ -207,10 +201,7 @@ export default function Admin() {
         {Object.keys(stats).length > 0 && (
           <section className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             {Object.entries(stats).map(([k, v]) => (
-              <div
-                key={k}
-                className="bg-(--surface) border border-line rounded-xl p-4"
-              >
+              <div key={k} className="card" style={{ padding: "var(--s4)" }}>
                 <p className="text-xs text-fg-secondary uppercase tracking-wider">
                   {k.replace(/_/g, " ")}
                 </p>
@@ -221,13 +212,13 @@ export default function Admin() {
         )}
 
         {/* Users Section */}
-        <section className="bg-(--surface) border border-line rounded-xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold text-fg">Accounts</h2>
+        <section className="card stack">
+          <h2 className="card-title">Accounts</h2>
 
           {loading ? (
-            <p className="text-sm text-fg-secondary">Loading users…</p>
+            <p className="muted small">Loading users…</p>
           ) : users.length === 0 ? (
-            <p className="text-sm text-fg-secondary">No user records found.</p>
+            <p className="muted small">No user records found.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
@@ -239,7 +230,7 @@ export default function Admin() {
                     <th className="py-2.5 pl-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#26312D]">
+                <tbody className="divide-y divide-line">
                   {users.map((u) => (
                     <tr key={u.id}>
                       <td className="py-3 pr-4">
@@ -254,11 +245,15 @@ export default function Admin() {
                       </td>
                       <td className="py-3 px-4 text-xs">
                         <span
-                          className={`px-2 py-0.5 rounded ${
+                          className={`chip ${u.disabled ? "" : "ok"}`}
+                          style={
                             u.disabled
-                              ? "bg-danger text-danger"
-                              : "bg-primary-400 text-primary-400"
-                          }`}
+                              ? {
+                                  color: "var(--danger-text-small)",
+                                  borderColor: "var(--danger)",
+                                }
+                              : undefined
+                          }
                         >
                           {u.disabled ? "Disabled" : "Active"}
                         </span>
@@ -269,7 +264,11 @@ export default function Admin() {
                             type="button"
                             disabled={busyKey === `disable:${u.id}`}
                             onClick={() => void handleToggleDisabled(u)}
-                            className="px-3 py-1.5 rounded-md bg-[#1A2320] border border-line text-xs text-[#EAF0ED] hover:border-line disabled:opacity-50"
+                            className="btn-secondary"
+                            style={{
+                              padding: "var(--s1) var(--s3)",
+                              fontSize: "var(--text-xs)",
+                            }}
                           >
                             {u.disabled ? "Enable" : "Disable"}
                           </button>
@@ -284,13 +283,22 @@ export default function Admin() {
                                 [u.id]: e.target.value,
                               }))
                             }
-                            className="w-40 px-2.5 py-1.5 rounded-md bg-bg border border-line text-xs text-fg placeholder-fg-secondary"
+                            className="input"
+                            style={{
+                              width: "160px",
+                              padding: "var(--s1) var(--s2)",
+                              fontSize: "var(--text-xs)",
+                            }}
                           />
                           <button
                             type="button"
                             disabled={busyKey === `delete:${u.id}`}
                             onClick={() => void handleDeleteUser(u)}
-                            className="px-3 py-1.5 rounded-md bg-danger border border-line text-xs text-danger hover:bg-(--danger-hover) disabled:opacity-50"
+                            className="btn-danger"
+                            style={{
+                              padding: "var(--s1) var(--s3)",
+                              fontSize: "var(--text-xs)",
+                            }}
                           >
                             Delete
                           </button>
@@ -306,79 +314,106 @@ export default function Admin() {
 
         {/* Storage & Speech Models Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <section className="bg-(--surface) border border-line rounded-xl p-6 space-y-3">
-            <h2 className="text-lg font-semibold text-fg">Storage</h2>
+          <section className="card stack">
+            <h2 className="card-title">Storage</h2>
             {storageInfo ? (
-              <div className="space-y-1.5 text-sm text-fg-secondary">
+              <div className="stack tight small secondary">
                 <p>
-                  <span className="text-fg-secondary">Data Folder: </span>
-                  <span className="font-mono text-xs text-fg">
+                  <span>Data Folder: </span>
+                  <span className="mono tiny" style={{ color: "var(--text-primary)" }}>
                     {storageInfo.path || "Default"}
                   </span>
                 </p>
                 {typeof storageInfo.used_gb === "number" && (
                   <p>
-                    <span className="text-fg-secondary">Used: </span>
+                    <span>Used: </span>
                     {storageInfo.used_gb.toFixed(2)} GB
                   </p>
                 )}
                 {typeof storageInfo.free_gb === "number" && (
                   <p>
-                    <span className="text-fg-secondary">Free: </span>
+                    <span>Free: </span>
                     {storageInfo.free_gb.toFixed(2)} GB
                   </p>
                 )}
               </div>
             ) : (
-              <p className="text-sm text-fg-secondary">
-                Storage details unavailable.
-              </p>
+              <p className="muted small">Storage details unavailable.</p>
             )}
           </section>
 
-          <section className="bg-[#121916] border border-line rounded-xl p-6 space-y-4">
-            <h2 className="text-lg font-semibold text-[#EAF0ED]">
-              Speech Models
-            </h2>
+          <section className="card stack">
+            <h2 className="card-title">Speech Models</h2>
             {speechModels.length === 0 ? (
-              <p className="text-sm text-[#8A9A94]">
-                No speech models reported.
-              </p>
+              <p className="muted small">No speech models reported.</p>
             ) : (
-              <div className="space-y-2.5">
-                {speechModels.map((m) => (
-                  <div
-                    key={m.lang}
-                    className="flex items-center justify-between gap-3 bg-bg border border-line rounded-lg px-4 py-2.5 text-sm"
-                  >
-                    <div>
-                      <span className="font-medium text-[#EAF0ED] uppercase">
-                        {m.lang}
-                      </span>
-                      <span className="text-xs text-[#8A9A94] ml-2">
-                        {m.size_mb} MB • {m.state}
-                      </span>
+              <div className="stack tight">
+                {speechModels.map((m) => {
+                  const isInstalled = m.state === "installed";
+                  const isDownloading = m.state === "downloading";
+
+                  return (
+                    <div
+                      key={m.lang}
+                      className="flex items-center justify-between gap-3 bg-bg border border-line rounded-lg px-4 py-2.5 text-sm"
+                    >
+                      <div>
+                        <span className="font-medium text-fg uppercase">
+                          {m.lang}
+                        </span>
+                        <span className="text-xs text-fg-muted ml-2">
+                          {m.size_mb} MB •{" "}
+                          {isInstalled
+                            ? "Installed"
+                            : isDownloading
+                              ? "Downloading…"
+                              : "Not installed"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {isInstalled ? (
+                          <button
+                            type="button"
+                            disabled={busyKey === `uninstall:${m.lang}`}
+                            onClick={() => void handleUninstallSpeech(m.lang)}
+                            className="btn-secondary"
+                            style={{
+                              padding: "var(--s1) var(--s3)",
+                              fontSize: "var(--text-xs)",
+                            }}
+                          >
+                            Remove
+                          </button>
+                        ) : isDownloading ? (
+                          <button
+                            type="button"
+                            disabled
+                            className="btn-secondary"
+                            style={{
+                              padding: "var(--s1) var(--s3)",
+                              fontSize: "var(--text-xs)",
+                            }}
+                          >
+                            Downloading…
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyKey === `install:${m.lang}`}
+                            onClick={() => void handleInstallSpeech(m.lang)}
+                            className="btn-primary"
+                            style={{
+                              padding: "var(--s1) var(--s3)",
+                              fontSize: "var(--text-xs)",
+                            }}
+                          >
+                            Install
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={busyKey === `install:${m.lang}`}
-                        onClick={() => void handleInstallSpeech(m.lang)}
-                        className="px-3 py-1 rounded bg-primary-400 text-ink text-xs font-semibold hover:bg-[#2FD38C] disabled:opacity-50"
-                      >
-                        Install
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyKey === `uninstall:${m.lang}`}
-                        onClick={() => void handleUninstallSpeech(m.lang)}
-                        className="px-3 py-1 rounded bg-[#1A2320] border border-line text-xs text-[#EAF0ED] hover:border-line disabled:opacity-50"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
