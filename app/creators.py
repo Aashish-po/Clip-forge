@@ -53,6 +53,8 @@ DEFAULTS: dict[str, Any] = {
     "privacy": "public",
     "post_footer": "",
     "rate_per_1k": 0.0,
+    "campaign_keys": [],
+    "campaign_use": "",
     "channels": {},
     "lang": "en",
 }  # the language this creator speaks: picks the speech model, for live recordings too
@@ -115,6 +117,15 @@ def _fix(c: dict[str, Any]) -> dict[str, Any]:
         )
     if c.get("channel") not in ch.values():
         c["channel"] = next((ch[k] for k in PLATFORMS if k in ch), "")
+    keys = c.get("campaign_keys")
+    keys = (
+        [str(x) for x in keys if re.fullmatch(r"[0-9a-f]{8}", str(x))][:8]
+        if isinstance(keys, list)
+        else []
+    )
+    c["campaign_keys"] = keys
+    campaign_use = str(c.get("campaign_use") or "")
+    c["campaign_use"] = campaign_use if campaign_use in keys else ""
     return c
 
 
@@ -190,6 +201,14 @@ def _clean(data: Mapping[str, Any]) -> dict[str, Any]:
             }
         elif k == "accounts":
             v = [str(x) for x in v][:20] if isinstance(v, list) else []
+        elif k == "campaign_keys":
+            v = (
+                [str(x) for x in v if re.fullmatch(r"[0-9a-f]{8}", str(x))][:8]
+                if isinstance(v, list)
+                else []
+            )
+        elif k == "campaign_use":
+            v = str(v).strip()[:8]
         elif k == "hook_text":
             v = clean_hook(v)
         elif k == "description_text":

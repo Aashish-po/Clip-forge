@@ -475,6 +475,17 @@ def create(
             None,
         )
     opts = {**base, **clean_options(options)}
+    if c and str(c.get("campaign_use") or "") in c.get("campaign_keys", []):
+        from . import campaigns
+
+        campaign = campaigns.get_own(str(c["campaign_use"]))
+        if campaign is not None:
+            opts["campaign"] = {
+                "key": campaign["key"],
+                "title": campaign["title"],
+                "brand": campaign["brand"],
+                "hashtags": campaign["hashtags"],
+            }
     if opts["min_len"] >= opts["max_len"]:
         opts["min_len"] = max(5, opts["max_len"] - 5)
     job = {

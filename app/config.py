@@ -270,6 +270,23 @@ ALLOWED_SITES = tuple(
     if s.strip()
 )
 
+# ---------------------------------------------------------------- Live now and Campaigns
+# Both pages are on by default. They can be switched off per deployment, because a service they read from
+# being unavailable must never take the rest of the dashboard down with it.
+DISCOVER = env("CLIPGRID_DISCOVER", "1") != "0"
+CAMPAIGNS = env("CLIPGRID_CAMPAIGNS", "1") != "0"
+# The largest logo a campaign may upload. The Gate allows this much (plus a little for the multipart
+# envelope) through for a campaign logo; every other request stays at its normal cap.
+MAX_LOGO_MB = max(1, min(26, int(env("CLIPGRID_MAX_LOGO_MB", "8"))))
+# Read Live now and Campaigns from snapshot files in this folder instead of the internet. Used by the
+# test suite and by an offline demo. Unset (the default) means "ask the real services".
+_fixtures = env("CLIPGRID_FIXTURES")
+FIXTURES: Path | None
+if _fixtures is not None:
+    FIXTURES = Path(_fixtures)
+else:
+    FIXTURES = None
+
 # ---------------------------------------------------------------- AI (bring your own key: see app/ai.py)
 # These are the starting values. Whatever is saved from the dashboard (Settings, AI) is used instead.
 AI_PROVIDER = (

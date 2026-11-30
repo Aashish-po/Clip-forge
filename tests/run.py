@@ -123,6 +123,7 @@ def main() -> int:
             ),
             ("the storage folder: full drive, open, move", ["tests/test_storage.py"]),
             ("your own big text on the clips", ["tests/test_bigtext.py"]),
+            ("live discovery and campaigns", ["tests/test_discover_campaigns.py"]),
         ]
         for name, args in runs:
             print(f"\n=== {name} ===", flush=True)

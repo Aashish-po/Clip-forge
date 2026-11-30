@@ -225,6 +225,34 @@ posts = sa.Table(  # posting outbox with exactly-once guarantees
     sa.Index("posts_idempotency", "idempotency_key", unique=True),
 )
 
+campaigns = sa.Table(
+    "campaigns",
+    meta,
+    sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column(
+        "user_id",
+        sa.String(40),
+        sa.ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    sa.Column("key", sa.String(16), nullable=False),
+    sa.Column("name", sa.String(120), nullable=False),
+    sa.Column("brand", sa.String(120), server_default=""),
+    sa.Column("url", sa.String(500), server_default=""),
+    sa.Column("rate", sa.Float, server_default="0"),
+    sa.Column("budget", sa.Float, server_default="0"),
+    sa.Column("brief", sa.Text, server_default=""),
+    sa.Column("hashtags", sa.String(400), server_default=""),
+    sa.Column("color", sa.Integer, server_default="0"),
+    sa.Column("ready", sa.Boolean, server_default=sa.false()),
+    sa.Column("logo", sa.String(200), server_default=""),
+    sa.Column("imported_id", sa.String(64), server_default=""),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("updated_at", sa.Float, nullable=False),
+    sa.UniqueConstraint("user_id", "key", name="campaign_key_per_user"),
+)
+
 
 stage_runs = sa.Table(
     "stage_runs",

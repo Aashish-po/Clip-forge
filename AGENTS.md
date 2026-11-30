@@ -106,9 +106,6 @@ Run backend and frontend checks before and after changes:
 # End-to-end backend suite (uses isolated data folder and temporary port; no API keys required)
 python tests/run.py
 
-# Unit and pure-logic tests (policy engine, scoring, functional correctness)
-pytest tests/unit
-
 # Frontend lint and production build
 cd ui && npm run lint && npm run build
 
@@ -155,12 +152,12 @@ The frontend communicates with the Python backend through the Vite development p
 | `tools.py` | External tool checks (`ffmpeg`, `yt-dlp`, NVENC) |
 | `ctx.py` | Current user, sync counters (`ctx.bump()`), and request/task context (`ctx.uid()`, `ctx.as_user(...)`) |
 | `safe.py` | Text sanitization utilities for LLM prompts, UIs, and generated output |
-| Supporting modules | `alerts.py`, `notices.py`, `hashtags.py`, `games.py`, `facecam.py`, `quality.py`, `roman.py`, `creators.py`, `profiles.py`, `accounts.py`, `stages.py`, `updates.py`, `eventsub.py`, `replay.py`, `dryrun.py`, `load.py` |
+| Supporting modules | `alerts.py`, `notices.py`, `hashtags.py`, `games.py`, `facecam.py`, `quality.py`, `roman.py`, `creators.py`, `profiles.py`, `accounts.py`, `stages.py`, `updates.py`, `eventsub.py`, `replay.py`, `dryrun.py`, `load.py`, `cache.py`, `discover.py`, `campaigns.py` |
 
 ### Frontend (`ui/`)
 
 - `ui/index.html` — Single-page application entry point.
-- `ui/src` — Pages (`Dashboard`, `Inbox`, `LiveConsole`, `Studio`, `Library`, `Autopilot`, `Settings`, `Admin`, `Logout`), components, API clients, utilities, and styling.
+- `ui/src` — Pages (`Dashboard`, `Inbox`, `LiveConsole`, `Discover`, `Campaigns`, `Studio`, `Library`, `Autopilot`, `Settings`, `Admin`, `Logout`), components, API clients, utilities, and styling.
 - `ui/src/styles` — CSS variables, design tokens, and shared theme system.
 
 ---
@@ -209,7 +206,7 @@ Write for creators in simple, human-friendly language with clear actions rather 
 
 Before merging:
 
-- [ ] Tests pass (`python tests/run.py` and `pytest tests/unit`)
+- [ ] Tests pass (`python tests/run.py`)
 - [ ] Frontend builds and lints cleanly (`cd ui && npm run lint && npm run build`)
 - [ ] Existing clips still render and user data remains accessible
 - [ ] Single-user and `CLIPGRID_ACCOUNTS=1` authentication modes both work

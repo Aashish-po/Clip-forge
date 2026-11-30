@@ -32,7 +32,9 @@ from . import (
     config,
     creators,
     ctx,
+    campaigns,
     db,
+    discover,
     jobs,
     live,
     media,
@@ -275,6 +277,12 @@ class Gate:
                     else config.MAX_UPLOAD_MB
                 )
                 cap = (limit_mb + 8) * 1024 * 1024
+            elif (
+                path.startswith("/api/campaigns/")
+                and path.endswith("/logo")
+                and method == "POST"
+            ):
+                cap = (config.MAX_LOGO_MB + 8) * 1024 * 1024
             else:
                 cap = 256 * 1024
             try:
@@ -333,7 +341,7 @@ class Gate:
 
         if user and not admin_area:
             # Rate limit for signed-in users (but not for auth endpoints)
-            if not path.startswith("/api/auth/"):
+            if not path.startswith("/api/auth/") and path != "/api/discover/img":
                 from . import auth as _auth
 
                 try:
@@ -1056,6 +1064,11 @@ def status(request: Request) -> JSONResponse:
         "youtube": accounts.youtube_ready(),
         "connect": {p: accounts.can_connect(p) for p in accounts.PLATFORM_NAMES},
         "max_upload_mb": config.MAX_UPLOAD_MB,
+        "max_logo_mb": config.MAX_LOGO_MB,
+        "features": {
+            "discover": config.DISCOVER,
+            "campaigns": config.CAMPAIGNS,
+        },
         "upload_part_mb": config.UPLOAD_PART_MB,
         "max_batch": config.MAX_ACTIVE_JOBS_PER_USER,
         "styles": {k: v["label"] for k, v in render.STYLES.items()},
@@ -1146,7 +1159,7 @@ def _throttle(
         raise HTTPException(429, msg) from e
 
 
-def _lookup(fn: Callable[..., Any], *a: Any) -> Any:
+def _lookup(fn: Callable[..., dict[str, Any]], *a: Any) -> dict[str, Any]:
     if not _lookups.acquire(blocking=False):
         raise HTTPException(429, "Lots of people are looking things up right now.")
     try:
@@ -1718,6 +1731,178 @@ def delete_creator(cid: str) -> dict[str, Any]:
     if not creators.delete(cid):
         raise HTTPException(404, "No such creator")
     return {"ok": True}
+
+
+# ================================================================ live discovery
+
+
+def _feature_off(enabled: bool) -> None:
+    if not enabled:
+        raise HTTPException(404, "Not Found")
+
+
+@fastapi_app.get("/api/discover/img")
+def discover_image(u: str = "", w: str = "640") -> Response:
+    _feature_off(config.DISCOVER or config.CAMPAIGNS)
+    _throttle("img:" + ctx.uid(), 600, 60)
+    try:
+        data, media_type = discover.image(u, w)
+    except discover.BadImage as e:
+        raise HTTPException(404, "Not Found") from e
+    max_age = 240 if "previews-" in urlparse(u).path else 3600
+    return Response(
+        data,
+        media_type=media_type,
+        headers={"Cache-Control": f"private, max-age={max_age}"},
+    )
+
+
+@fastapi_app.get("/api/discover/live")
+def discover_live(lang: str = "en", kind: str = "all") -> dict[str, Any]:
+    _feature_off(config.DISCOVER)
+    _throttle("discover:" + ctx.uid(), 40, 60)
+    try:
+        return _lookup(discover.top_live, lang, kind)
+    except discover.Unavailable as e:
+        raise HTTPException(503, str(e)) from e
+
+
+@fastapi_app.get("/api/discover/famous")
+def discover_famous() -> dict[str, Any]:
+    _feature_off(config.DISCOVER)
+    _throttle("discover:" + ctx.uid(), 40, 60)
+    try:
+        return _lookup(discover.famous)
+    except discover.Unavailable as e:
+        raise HTTPException(503, str(e)) from e
+
+
+@fastapi_app.get("/api/discover/search")
+def discover_search(q: str = "") -> dict[str, Any]:
+    _feature_off(config.DISCOVER)
+    _throttle("discover-search:" + ctx.uid(), 30, 60)
+    try:
+        return _lookup(discover.search, q)
+    except discover.Unavailable as e:
+        raise HTTPException(503, str(e)) from e
+
+
+# ================================================================ campaigns
+
+
+@fastapi_app.get("/api/campaigns")
+def list_campaigns() -> dict[str, Any]:
+    _feature_off(config.CAMPAIGNS)
+    _throttle("campaigns:" + ctx.uid(), 60, 60)
+    try:
+        return _lookup(campaigns.merged)
+    except campaigns.Unavailable as e:
+        raise HTTPException(503, str(e)) from e
+
+
+@fastapi_app.get("/api/campaigns/{cid}")
+def get_campaign(cid: str) -> dict[str, Any]:
+    _feature_off(config.CAMPAIGNS)
+    _throttle("campaigns:" + ctx.uid(), 60, 60)
+    try:
+        return _lookup(campaigns.detail_for_user, cid)
+    except campaigns.NotFound as e:
+        raise HTTPException(404, "No such campaign") from e
+    except campaigns.Unavailable as e:
+        raise HTTPException(503, str(e)) from e
+
+
+@fastapi_app.post("/api/campaigns")
+def create_campaign(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _feature_off(config.CAMPAIGNS)
+    imported_id = str(body.get("imported_id") or "").strip()
+    try:
+        imported = campaigns.detail(imported_id) if imported_id else None
+        if imported_id and imported is None:
+            raise campaigns.NotFound(imported_id)
+        return campaigns.own_create(body, imported)
+    except campaigns.NotFound as e:
+        raise HTTPException(404, "No such public campaign") from e
+    except campaigns.Unavailable as e:
+        raise HTTPException(503, str(e)) from e
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@fastapi_app.put("/api/campaigns/{key}")
+def update_campaign(key: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _feature_off(config.CAMPAIGNS)
+    try:
+        return campaigns.own_update(key, body)
+    except campaigns.NotFound as e:
+        raise HTTPException(404, "No such campaign") from e
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@fastapi_app.delete("/api/campaigns/{key}")
+def delete_campaign(key: str) -> dict[str, Any]:
+    _feature_off(config.CAMPAIGNS)
+    if not campaigns.own_delete(key):
+        raise HTTPException(404, "No such campaign")
+    return {"ok": True}
+
+
+@fastapi_app.post("/api/campaigns/{key}/logo")
+async def upload_campaign_logo(
+    key: str, file: UploadFile = File(...)
+) -> dict[str, Any]:
+    _feature_off(config.CAMPAIGNS)
+    max_bytes = config.MAX_LOGO_MB * 1024 * 1024
+    data = await file.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise HTTPException(
+            413, f"That picture is too big. The limit is {config.MAX_LOGO_MB} MB."
+        )
+    try:
+        return campaigns.set_logo(key, data)
+    except campaigns.NotFound as e:
+        raise HTTPException(404, "No such campaign") from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    finally:
+        await file.close()
+
+
+@fastapi_app.get("/api/campaigns/{key}/logo")
+def get_campaign_logo(key: str) -> Response:
+    _feature_off(config.CAMPAIGNS)
+    try:
+        logo = campaigns.logo_file(key)
+    except campaigns.NotFound as e:
+        raise HTTPException(404, "No such campaign") from e
+    if logo is None:
+        raise HTTPException(404, "No campaign logo")
+    path, media_type = logo
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "private, max-age=300"},
+    )
+
+
+@fastapi_app.post("/api/campaigns/{key}/use")
+def use_campaign(key: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _feature_off(config.CAMPAIGNS)
+    creator_id = str(body.get("creator_id") or "")
+    try:
+        return campaigns.use(key, creator_id)
+    except campaigns.NotFound as e:
+        raise HTTPException(404, "No such campaign or creator") from e
+
+
+@fastapi_app.get("/api/campaigns/{key}/usage")
+def campaign_usage(key: str) -> dict[str, Any]:
+    _feature_off(config.CAMPAIGNS)
+    try:
+        return campaigns.usage(key)
+    except campaigns.NotFound as e:
+        raise HTTPException(404, "No such campaign") from e
 
 
 # ================================================================ account
