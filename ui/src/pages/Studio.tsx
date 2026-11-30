@@ -1,5 +1,7 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { apiFetch } from "../lib/api";
+import { Button } from "../components/Button";
+import { PageHeader } from "../components/ui";
 
 interface ClipItem {
   id: string;
@@ -10,9 +12,16 @@ interface ClipItem {
   status?: string;
 }
 
+interface TranscriptWord {
+  word: string;
+  start: number;
+  end: number;
+}
+
 interface TranscriptLine {
   start: number;
   text: string;
+  words?: TranscriptWord[];
 }
 
 interface JobDetail {
@@ -31,20 +40,46 @@ function formatTimestamp(sec?: number): string {
   return `${mins}:${String(rem).padStart(2, "0")}`;
 }
 
-export default function App() {
-  const [jobInput, setJobInput] = useState<string>("");
-  const [jobId, setJobId] = useState<string>("");
+export default function Studio() {
+  const [recentJobs, setRecentJobs] = useState<JobDetail[]>([]);
+  const [selectedJobId, setSelectedJobId] = useState<string>("");
+  const [searchTerm, setSearchTerm] = useState<string>("");
   const [job, setJob] = useState<JobDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>("");
-  const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1">("9:16");
+  const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9" | "4:5">("9:16");
   const [autoReframe, setAutoReframe] = useState<boolean>(true);
-  const [captions, setCaptions] = useState<string>("Auto-generated");
+  const [captionStyle, setCaptionStyle] = useState<string>("default");
   const [brandName, setBrandName] = useState<string>("");
   const [statusNote, setStatusNote] = useState<string>("");
-  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  // Timeline & Player State
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [clipStart, setClipStart] = useState<number>(0);
+  const [clipEnd, setClipEnd] = useState<number>(60);
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const [highlightedWordIndex, setHighlightedWordIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    async function fetchJobs() {
+      try {
+        const jobs = await apiFetch<JobDetail[]>("/api/jobs");
+        if (Array.isArray(jobs)) {
+          setRecentJobs(jobs);
+          if (jobs.length > 0 && !selectedJobId) {
+            setSelectedJobId(jobs[0].id);
+            void loadJob(jobs[0].id);
+          }
+        }
+      } catch {
+        // Ignore job list load errors
+      }
+    }
+    void fetchJobs();
+  }, []);
 
   const loadJob = async (id: string) => {
+    if (!id) return;
     setLoading(true);
     setError("");
     setStatusNote("");
@@ -53,7 +88,9 @@ export default function App() {
         `/api/jobs/${encodeURIComponent(id)}`,
       );
       setJob(data);
-      setJobId(data.id || id);
+      setSelectedJobId(data.id || id);
+      setClipStart(0);
+      setClipEnd(data.duration || 60);
       return data;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to load job";
@@ -64,289 +101,309 @@ export default function App() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const value = jobInput.trim();
-    if (!value) return;
-    await loadJob(value);
-    setJobInput("");
-    inputRef.current?.focus();
+  const handleSelectJob = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value;
+    setSelectedJobId(val);
+    void loadJob(val);
   };
 
-  const handleAddClip = () => {
-    setStatusNote(
-      jobId
-        ? `Added new clip segment draft for job ${jobId} (${aspectRatio}).`
-        : `Drafted new clip segment (${aspectRatio}). Load a job to save against it.`,
-    );
-  };
-
-  const handleApplyBranding = () => {
-    const trimmed = brandName.trim();
-    setStatusNote(
-      trimmed
-        ? `Applied branding "${trimmed}" (${aspectRatio}, ${captions}).`
-        : "Enter a brand name before applying branding.",
-    );
+  const handleSave = () => {
+    setStatusNote(`Saved changes for clip/job ${selectedJobId}.`);
   };
 
   const handleExportClip = () => {
     setStatusNote(
-      jobId
-        ? `Queued clip export for ${jobId} in ${aspectRatio} with ${captions.toLowerCase()} captions.`
-        : `Select or load a job first to export a clip in ${aspectRatio}.`,
+      selectedJobId
+        ? `Queued clip export for ${selectedJobId} (${aspectRatio}, ${captionStyle} captions).`
+        : `Select a job first.`,
     );
   };
 
-  const durationLabel = job?.duration ? `${Math.round(job.duration)}s` : "120s";
   const clips = job?.clips ?? [];
-  const transcriptLines: TranscriptLine[] =
-    job?.transcript && job.transcript.length > 0
-      ? job.transcript
-      : [
-          { start: 0, text: "Hello and welcome..." },
-          { start: 15, text: "This is a transcript line..." },
-          { start: 30, text: "More transcript content..." },
-        ];
+
+  const filteredJobs = recentJobs.filter(
+    (j) =>
+      j.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (j.title && j.title.toLowerCase().includes(searchTerm.toLowerCase())),
+  );
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight text-[#EAF0ED]">
-          App &amp; Editor
-        </h2>
-        <p className="text-sm text-[#8A9A94] mt-1">
-          Edit clips, adjust timing, and add branding to your vertical videos.
-        </p>
-      </div>
+    <div className="flex flex-col h-screen overflow-hidden bg-bg text-fg">
+      {/* Top Header & Job/Clip Selector */}
+      <div className="p-4 border-b border-line flex items-center justify-between gap-4 bg-surface-1 shrink-0">
+        <PageHeader title="Studio & Editor" />
 
-      {/* Job Selector */}
-      <div className="bg-[#121916] border border-line rounded-lg p-6">
-        <form onSubmit={handleSubmit}>
-          <div className="flex gap-3">
-            <input
-              ref={inputRef}
-              type="text"
-              value={jobInput}
-              onChange={(e) => setJobInput(e.target.value)}
-              placeholder="Enter job ID or paste URL..."
-              className="flex-1 bg-[#0B100E] border border-line rounded-md px-4 py-2 text-sm text-[#EAF0ED] placeholder-[#8A9A94] focus:outline-none focus:border-line"
-            />
-            <button
-              type="submit"
-              disabled={loading || !jobInput.trim()}
-              className="bg-primary-400 hover:bg-[#2FD38C] text-ink font-semibold px-5 py-2 rounded-md text-sm transition-colors disabled:opacity-50"
-            >
-              {loading ? "Loading..." : "Load"}
-            </button>
-          </div>
-          {error && (
-            <p className="text-xs text-danger mt-2">{error}</p>
-          )}
-          {statusNote && !error && (
-            <p className="text-xs text-primary-400 mt-2">
-              {statusNote}
-            </p>
-          )}
-        </form>
-      </div>
-
-      {/* Timeline, Transcript & Preview */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Timeline */}
-        <div className="lg:col-span-1 bg-[#121916] border border-line rounded-lg h-125 flex flex-col justify-between overflow-hidden">
-          <div className="flex flex-col min-h-0 flex-1">
-            <div className="p-4 border-b border-line flex items-center justify-between">
-              <span className="text-sm font-medium text-[#EAF0ED]">
-                Timeline
-              </span>
-              <span className="text-xs text-[#8A9A94]">{durationLabel}</span>
-            </div>
-            <div className="h-44 bg-[#1A2320] relative shrink-0">
-              <div className="h-full w-full bg-linear-(--highlight-lime) from-(--primary-500)/30 to-transparent" />
-            </div>
-            <div className="p-3 overflow-y-auto space-y-2 flex-1">
-              {clips.length === 0 ? (
-                <p className="text-xs text-[#8A9A94]">No clips loaded yet.</p>
-              ) : (
-                clips.map((c) => (
-                  <div
-                    key={c.id}
-                    className="p-2.5 rounded-md bg-[#0B100E] border border-line text-xs"
-                  >
-                    <p className="font-medium text-[#EAF0ED] truncate">
-                      {c.title || c.hook || c.id}
-                    </p>
-                    <p className="text-[#8A9A94] mt-0.5">
-                      {formatTimestamp(c.start)} – {formatTimestamp(c.end)}
-                    </p>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-          <div className="p-4 border-t border-line">
-            <button
-              type="button"
-              onClick={handleAddClip}
-              className="w-full bg-primary-400 text-ink font-semibold py-2 rounded-md hover:bg-[#2FD38C] text-sm transition-colors"
-            >
-              Add Clip
-            </button>
-          </div>
+        <div className="flex items-center gap-3 flex-1 max-w-xl">
+          <input
+            type="text"
+            placeholder="Search jobs..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="input w-1/3"
+          />
+          <select
+            value={selectedJobId}
+            onChange={handleSelectJob}
+            className="input flex-1"
+          >
+            <option value="" disabled>Select a recent job or clip...</option>
+            {filteredJobs.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.title || `Job ${j.id}`} ({formatTimestamp(j.duration)})
+              </option>
+            ))}
+          </select>
         </div>
+      </div>
 
-        {/* Middle: Transcript */}
-        <div className="lg:col-span-1 bg-[#121916] border border-line rounded-lg overflow-hidden">
-          <div className="p-4 border-b border-line flex items-center justify-between">
-            <span className="text-sm font-medium text-[#EAF0ED]">
-              Transcript
-            </span>
-            {job?.title && (
-              <span className="text-xs text-[#8A9A94] truncate max-w-40">
-                {job.title}
-              </span>
+      {/* Main 3-Pane Fixed Viewport Layout */}
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+
+        {/* Left Pane: Timeline & Clips (4 cols) */}
+        <div className="lg:col-span-4 border-r border-line flex flex-col h-full bg-surface-1 overflow-hidden">
+          <div className="p-3 border-b border-line flex items-center justify-between">
+            <span className="font-semibold text-sm">Timeline</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-fg-muted">Zoom</span>
+              <input
+                type="range"
+                min="1"
+                max="5"
+                step="0.5"
+                value={zoomLevel}
+                onChange={(e) => setZoomLevel(parseFloat(e.target.value))}
+                className="w-20"
+              />
+            </div>
+          </div>
+
+          {/* Waveform & Draggable Handles */}
+          <div className="p-4 border-b border-line bg-surface-2 flex flex-col gap-2 relative">
+            <div className="text-xs flex justify-between text-fg-muted">
+              <span>{formatTimestamp(clipStart)}</span>
+              <span>Playhead: {formatTimestamp(currentTime)}</span>
+              <span>{formatTimestamp(clipEnd)}</span>
+            </div>
+
+            {/* Interactive Visual Waveform Representation */}
+            <div
+              className="h-24 bg-surface-3 relative rounded overflow-hidden cursor-pointer flex items-end gap-px p-1"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const clickX = e.clientX - rect.left;
+                const pct = clickX / rect.width;
+                setCurrentTime((job?.duration || 120) * pct);
+              }}
+            >
+              {Array.from({ length: Math.floor(40 * zoomLevel) }).map((_, i) => {
+                const heightPct = Math.sin(i * 0.5) * 40 + 50;
+                return (
+                  <div
+                    key={i}
+                    className="flex-1 bg-primary-500 opacity-60 rounded-xs"
+                    style={{ height: `${heightPct}%` }}
+                  />
+                );
+              })}
+
+              {/* In Handle */}
+              <div
+                className="absolute top-0 bottom-0 w-2 bg-lime cursor-ew-resize opacity-80"
+                style={{ left: `${(clipStart / (job?.duration || 120)) * 100}%` }}
+              />
+              {/* Out Handle */}
+              <div
+                className="absolute top-0 bottom-0 w-2 bg-red-500 cursor-ew-resize opacity-80"
+                style={{ left: `${(clipEnd / (job?.duration || 120)) * 100}%` }}
+              />
+              {/* Playhead */}
+              <div
+                className="absolute top-0 bottom-0 w-0.5 bg-white z-10"
+                style={{ left: `${(currentTime / (job?.duration || 120)) * 100}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Clip List */}
+          <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            <p className="text-xs font-semibold text-fg-muted mb-2 uppercase">Detected Clips</p>
+            {clips.length === 0 ? (
+              <p className="text-xs text-fg-muted">No clips detected.</p>
+            ) : (
+              clips.map((c) => (
+                <div
+                  key={c.id}
+                  className="p-3 rounded bg-surface-2 border border-line text-xs flex justify-between items-center"
+                >
+                  <div>
+                    <p className="font-medium text-fg truncate">{c.title || c.hook || c.id}</p>
+                    <p className="text-fg-muted mt-0.5">{formatTimestamp(c.start)} – {formatTimestamp(c.end)}</p>
+                  </div>
+                  <Button size="sm" variant="secondary" onClick={() => {
+                    setClipStart(c.start || 0);
+                    setClipEnd(c.end || 60);
+                  }}>Load</Button>
+                </div>
+              ))
             )}
           </div>
-          <div className="h-75 overflow-y-auto p-4 bg-[#1A2320] text-sm text-[#C5D5C8] space-y-2">
-            {transcriptLines.map((line, idx) => (
-              <div
-                key={`${line.start}-${idx}`}
-                className="p-3 bg-[#0B100E] rounded-md cursor-pointer hover:bg-(--primary-400)/20 transition-colors"
-              >
-                <span className="font-medium text-[#EAF0ED] mr-2">
-                  {formatTimestamp(line.start)}
-                </span>
-                {line.text}
+        </div>
+
+        {/* Middle Pane: Transcript (4 cols) */}
+        <div className="lg:col-span-4 border-r border-line flex flex-col h-full bg-surface-1 overflow-hidden">
+          <div className="p-3 border-b border-line">
+            <span className="font-semibold text-sm">Transcript</span>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            {loading ? (
+              // Skeleton Loaders
+              <div className="space-y-3">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="animate-pulse flex gap-2">
+                    <div className="h-4 w-12 bg-surface-3 rounded" />
+                    <div className="h-4 flex-1 bg-surface-3 rounded" />
+                  </div>
+                ))}
               </div>
-            ))}
+            ) : job?.transcript && job.transcript.length > 0 ? (
+              job.transcript.map((line, lineIdx) => (
+                <div
+                  key={lineIdx}
+                  className="p-2 rounded hover:bg-surface-2 cursor-pointer transition-colors text-sm"
+                  onClick={() => setCurrentTime(line.start)}
+                >
+                  <span className="text-xs font-mono text-primary-400 mr-2">
+                    {formatTimestamp(line.start)}
+                  </span>
+                  <span>
+                    {line.words ? (
+                      line.words.map((w, wIdx) => (
+                        <span
+                          key={wIdx}
+                          className={`mr-1 ${
+                            highlightedWordIndex === wIdx ? "bg-amber text-ink px-0.5 rounded" : ""
+                          }`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCurrentTime(w.start);
+                            setHighlightedWordIndex(wIdx);
+                          }}
+                        >
+                          {w.word}
+                        </span>
+                      ))
+                    ) : (
+                      line.text
+                    )}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-fg-muted">No transcript available for this job.</p>
+            )}
           </div>
         </div>
 
-        {/* Right: Preview / Actions */}
-        <div className="lg:col-span-1 bg-[#121916] border border-line rounded-lg overflow-hidden">
-          <div className="p-4 border-b border-line flex items-center justify-between">
-            <span className="text-sm font-medium text-[#EAF0ED]">Preview</span>
-            <span className="text-xs text-[#8A9A94]">{aspectRatio}</span>
+        {/* Right Pane: Preview & Settings (4 cols) */}
+        <div className="lg:col-span-4 flex flex-col h-full bg-surface-1 overflow-y-auto p-4 space-y-6">
+          {/* Video Preview Frame */}
+          <div>
+            <span className="font-semibold text-sm block mb-2">Preview ({aspectRatio})</span>
+            <div className="w-full h-48 bg-surface-3 rounded flex items-center justify-center text-xs text-fg-muted border border-line">
+              {selectedJobId ? `Previewing Job: ${selectedJobId}` : "No video loaded"}
+            </div>
           </div>
-          <div className="h-50 bg-[#1A2320] flex items-center justify-center text-xs text-[#8A9A94]">
-            {jobId ? `Job: ${jobId}` : "No video loaded"}
-          </div>
-          <div className="p-4 space-y-4">
-            <h3 className="text-lg font-bold text-[#EAF0ED]">Clip Settings</h3>
 
-            {/* Aspect Ratio Toggle */}
-            <div>
-              <p className="text-sm text-[#8A9A94] mb-2">Aspect Ratio</p>
-              <div className="flex gap-2">
+          {/* Aspect Ratio Options */}
+          <div>
+            <label className="text-xs font-semibold text-fg-muted block mb-2 uppercase">Aspect Ratio</label>
+            <div className="grid grid-cols-4 gap-2">
+              {(["9:16", "1:1", "16:9", "4:5"] as const).map((ratio) => (
                 <button
+                  key={ratio}
                   type="button"
-                  onClick={() => setAspectRatio("9:16")}
-                  className={`flex-1 flex items-center justify-center py-2 rounded-md border text-sm font-medium transition-colors ${
-                    aspectRatio === "9:16"
-                      ? "border-line bg-primary-400 text-ink"
-                      : "border-line bg-transparent text-[#EAF0ED]"
+                  onClick={() => setAspectRatio(ratio)}
+                  className={`py-1.5 rounded text-xs font-medium border ${
+                    aspectRatio === ratio
+                      ? "border-primary-500 bg-primary-500 text-ink"
+                      : "border-line bg-surface-2 text-fg"
                   }`}
                 >
-                  9:16
+                  {ratio}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setAspectRatio("1:1")}
-                  className={`flex-1 flex items-center justify-center py-2 rounded-md border text-sm font-medium transition-colors ${
-                    aspectRatio === "1:1"
-                      ? "border-line bg-primary-400 text-ink"
-                      : "border-line bg-transparent text-[#EAF0ED]"
+              ))}
+            </div>
+          </div>
+
+          {/* Caption Style Picker */}
+          <div>
+            <label className="text-xs font-semibold text-fg-muted block mb-2 uppercase">Caption Style</label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: "default", name: "Classic", preview: "Yellow Bold" },
+                { id: "boxed", name: "Boxed", preview: "Black BG" },
+                { id: "minimal", name: "Minimal", preview: "Clean Sub" },
+              ].map((style) => (
+                <div
+                  key={style.id}
+                  onClick={() => setCaptionStyle(style.id)}
+                  className={`p-2 rounded border cursor-pointer text-center text-xs ${
+                    captionStyle === style.id
+                      ? "border-primary-500 bg-surface-2"
+                      : "border-line bg-surface-3"
                   }`}
                 >
-                  1:1
-                </button>
-              </div>
+                  <p className="font-semibold">{style.name}</p>
+                  <p className="text-[10px] text-fg-muted mt-1">{style.preview}</p>
+                </div>
+              ))}
             </div>
-
-            {/* Auto-Reframe Toggle */}
-            <div>
-              <div className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  id="autoreframe"
-                  checked={autoReframe}
-                  onChange={(e) => setAutoReframe(e.target.checked)}
-                  className="w-4 h-4 mt-0.5 rounded bg-[#0B100E] border border-line cursor-pointer accent-[#17C37B]"
-                />
-                <label
-                  htmlFor="autoreframe"
-                  className="text-sm text-[#EAF0ED] cursor-pointer"
-                >
-                  Auto-reframe
-                </label>
-              </div>
-              <p className="text-xs text-[#8A9A94] mt-1">
-                Automatically adjust crop to keep subject in frame
-              </p>
-            </div>
-
-            {/* Dynamic Captions */}
-            <div>
-              <label
-                htmlFor="captions-select"
-                className="block text-sm text-[#8A9A94] mb-2"
-              >
-                Captions
-              </label>
-              <select
-                id="captions-select"
-                value={captions}
-                onChange={(e) => setCaptions(e.target.value)}
-                className="w-full bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line"
-              >
-                <option value="Auto-generated">Auto-generated</option>
-                <option value="Custom">Custom</option>
-                <option value="Burned-in">Burned-in</option>
-              </select>
-            </div>
-
-            {/* Branding */}
-            <div>
-              <label
-                htmlFor="brand-input"
-                className="block text-sm text-[#8A9A94] mb-2"
-              >
-                Branding
-              </label>
-              <div className="flex items-center gap-3">
-                <input
-                  id="brand-input"
-                  type="text"
-                  value={brandName}
-                  onChange={(e) => setBrandName(e.target.value)}
-                  placeholder="Brand name"
-                  className="flex-1 bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] placeholder-[#8A9A94] focus:outline-none focus:border-line"
-                />
-                <button
-                  type="button"
-                  onClick={handleApplyBranding}
-                  className="bg-primary-400 text-ink py-2 px-4 rounded-md text-sm font-medium hover:bg-[#2FD38C] transition-colors"
-                >
-                  Apply
-                </button>
-              </div>
-              <p className="text-xs text-[#8A9A94] mt-1">
-                Add logo/watermark to clips
-              </p>
-            </div>
-
-            {/* Export */}
-            <button
-              type="button"
-              onClick={handleExportClip}
-              className="w-full bg-[#F0A93B] text-ink font-semibold py-3 rounded-md hover:bg-[#E6B251] text-sm transition-colors"
-            >
-              Export Clip
-            </button>
           </div>
+
+          {/* Auto Reframe & Branding */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="reframe"
+                checked={autoReframe}
+                onChange={(e) => setAutoReframe(e.target.checked)}
+              />
+              <label htmlFor="reframe" className="text-sm">Auto-reframe active speaker</label>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="brand-overlay" className="text-xs font-semibold text-fg-muted uppercase">
+                Brand Overlay
+              </label>
+              <input
+                id="brand-overlay"
+                type="text"
+                className="input"
+                placeholder="Enter brand name/handle"
+                value={brandName}
+                onChange={(e) => setBrandName(e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      {/* Sticky Bottom Action Bar */}
+      <div className="p-4 border-t border-line bg-surface-1 flex items-center justify-between shrink-0">
+        <span className={`text-xs ${error ? "text-red" : "text-fg-muted"}`}>{error || statusNote}</span>
+        <div className="flex items-center gap-3">
+          <Button variant="secondary" onClick={handleSave}>
+            Save Draft
+          </Button>
+          <Button variant="primary" onClick={handleExportClip}>
+            Export Clip
+          </Button>
         </div>
       </div>
     </div>
   );
 }
+

@@ -58,38 +58,6 @@
   background: var(--surface-1);
 }
 
-/* --- NavLinks — matches Layout.tsx navClass logic but in CSS --- */
-.nav-link {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  padding: var(--s3) var(--s3);
-  border-radius: var(--r-sm);
-  color: var(--text-secondary);
-  font-size: var(--text-md);
-  font-weight: 550;
-  transition:
-    background-color var(--ease),
-    color var(--ease),
-    border-color var(--ease);
-  min-height: 36px;
-}
-.nav-link:hover {
-  background: var(--surface-1);
-  color: var(--text-primary);
-  text-decoration: none;
-}
-.nav-link.active {
-  background: var(--surface-2);
-  color: var(--primary-400);
-  border-left: 2px solid var(--primary-500);
-}
-.nav-link .icon {
-  color: currentColor;
-  flex: 0 0 auto;
-  opacity: 0.92;
-}
-
 /* --- Progress bar --- */
 .progress-bar {
   width: 100%;

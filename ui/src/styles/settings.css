@@ -1,0 +1,97 @@
+/* Settings page primitives. Tokens only. */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+.field > label,
+.field-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.field-hint {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+button.chip {
+  cursor: pointer;
+  padding: var(--s2) var(--s3);
+  transition:
+    background-color var(--ease),
+    border-color var(--ease),
+    color var(--ease);
+}
+button.chip:hover {
+  border-color: var(--border-input);
+}
+.chip.selected {
+  background: color-mix(in srgb, var(--primary-500) 14%, var(--surface-2));
+  color: var(--primary-400);
+  border-color: var(--primary-pressed);
+}
+
+.btn-sm {
+  padding: var(--s1) var(--s3);
+  font-size: var(--text-xs);
+  border-radius: var(--r-md);
+}
+
+.subcard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: var(--s5);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+
+.platform-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--s4);
+}
+
+.code-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.code-line code {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+
+a.btn-primary,
+a.btn-secondary {
+  text-decoration: none;
+}
+a.btn-primary:hover {
+  text-decoration: none;
+}

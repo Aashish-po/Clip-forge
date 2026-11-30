@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
+import { Video } from "lucide-react";
 import { apiFetch } from "../lib/api";
 import {
   type ClipItem,
@@ -7,6 +8,7 @@ import {
   formatDuration,
   clipDownloadUrl,
 } from "../lib/clips";
+import { EmptyState, PageHeader } from "../components/ui";
 
 type StatusFilter = "all" | "draft" | "ready" | "scheduled" | "published";
 type SourceFilter = "all" | "youtube" | "twitch" | "kick";
@@ -222,30 +224,29 @@ export default function LibraryPage() {
   };
 
   if (loading) {
-    return (
-      <div className="p-10 text-sm text-[#8A9A94]">Loading library...</div>
-    );
+    return <div className="page muted small">Loading library…</div>;
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8">
-      <div className="bg-[#121916] border border-line rounded-lg p-6 md:p-8">
-        <div className="flex items-center justify-between gap-4 mb-4">
-          <h2 className="text-xl font-bold tracking-tight text-[#EAF0ED]">
-            Clips Library
-          </h2>
+    <div className="page">
+      <PageHeader
+        title="Library"
+        subtitle="Browse, filter, and publish generated clips."
+        actions={
           <button
             type="button"
             onClick={resetFilters}
-            className="text-xs text-[#8A9A94] hover:text-[#EAF0ED] transition-colors"
+            className="btn-secondary"
           >
             Reset Filters
           </button>
-        </div>
+        }
+      />
 
-        <div className="grid grid-cols-2 gap-3 mb-4 md:grid-cols-4">
+      <section className="card">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <div>
-            <p className="text-sm text-[#8A9A94] mb-1">Status</p>
+            <p className="small muted mb-1">Status</p>
             <select
               value={filters.status}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
@@ -254,7 +255,7 @@ export default function LibraryPage() {
                   status: e.target.value as StatusFilter,
                 }))
               }
-              className="bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors w-full"
+              className="input"
             >
               <option value="all">All</option>
               <option value="draft">Draft</option>
@@ -264,7 +265,7 @@ export default function LibraryPage() {
             </select>
           </div>
           <div>
-            <p className="text-sm text-[#8A9A94] mb-1">Source</p>
+            <p className="small muted mb-1">Source</p>
             <select
               value={filters.source}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
@@ -273,7 +274,7 @@ export default function LibraryPage() {
                   source: e.target.value as SourceFilter,
                 }))
               }
-              className="bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors w-full"
+              className="input"
             >
               <option value="all">All</option>
               <option value="youtube">YouTube</option>
@@ -282,7 +283,7 @@ export default function LibraryPage() {
             </select>
           </div>
           <div>
-            <p className="text-sm text-[#8A9A94] mb-1">Ratio</p>
+            <p className="small muted mb-1">Ratio</p>
             <select
               value={filters.ratio}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
@@ -291,7 +292,7 @@ export default function LibraryPage() {
                   ratio: e.target.value as RatioFilter,
                 }))
               }
-              className="bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors w-full"
+              className="input"
             >
               <option value="all">All</option>
               <option value="9:16">9:16</option>
@@ -299,13 +300,13 @@ export default function LibraryPage() {
             </select>
           </div>
           <div>
-            <p className="text-sm text-[#8A9A94] mb-1">Tags</p>
+            <p className="small muted mb-1">Tags</p>
             <select
               value={filters.tag}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
                 setFilters((f) => ({ ...f, tag: e.target.value }))
               }
-              className="bg-[#0B100E] border border-line rounded-md px-3 py-2 text-sm text-[#EAF0ED] focus:outline-none focus:border-line transition-colors w-full"
+              className="input"
             >
               <option value="all">All</option>
               <option value="viral">Viral</option>
@@ -316,30 +317,39 @@ export default function LibraryPage() {
             </select>
           </div>
         </div>
-      </div>
+      </section>
 
       {errorMsg && (
-        <div className="bg-danger border border-line text-danger rounded-lg px-4 py-3 text-sm">
+        <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
           {errorMsg}
         </div>
       )}
 
       {statusMsg && !errorMsg && (
-        <div className="bg-primary-400 border border-line text-primary-400 rounded-lg px-4 py-3 text-sm">
+        <div className="notice ok" role="status" style={{ maxWidth: "none" }}>
           {statusMsg}
         </div>
       )}
 
-      <div className="bg-[#121916] border border-line rounded-lg overflow-hidden">
+      <section className="card" style={{ padding: 0, overflow: "hidden" }}>
         {visibleClips.length === 0 ? (
-          <div className="p-16 text-center bg-[#0B100E] rounded-xl border border-dashed border-line m-6">
-            <h3 className="text-lg font-semibold text-[#EAF0ED] mb-2">
-              No clips found
-            </h3>
-            <p className="text-[#8A9A94] text-sm max-w-md mx-auto">
+          <div className="p-6">
+            <EmptyState
+              icon={<Video size={20} />}
+              title="No clips found"
+              action={
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="btn-secondary"
+                >
+                  Reset Filters
+                </button>
+              }
+            >
               No clips match your filter criteria. Try adjusting the filters
               above or check back later for new clips from your streams.
-            </p>
+            </EmptyState>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 p-5 pb-24">
@@ -358,10 +368,8 @@ export default function LibraryPage() {
                 <div
                   key={key}
                   onClick={() => toggleSelect(key)}
-                  className={`bg-[#0B100E] border-2 rounded-xl overflow-hidden flex flex-col cursor-pointer transition-colors ${
-                    isSelected
-                      ? "border-line"
-                      : "border-line"
+                  className={`bg-bg border-2 rounded-xl overflow-hidden flex flex-col cursor-pointer transition-colors ${
+                    isSelected ? "border-primary-500" : "border-line"
                   }`}
                 >
                   <div className="relative h-44 bg-black">
@@ -382,7 +390,7 @@ export default function LibraryPage() {
                             `/app/studio?job=${encodeURIComponent(item.jobId)}`,
                           );
                         }}
-                        className="px-2.5 py-1 bg-[#121916]/90 border border-line rounded-md text-primary-400 text-xs font-medium hover:bg-primary-400 hover:text-ink transition-colors"
+                        className="px-2.5 py-1 bg-surface-1/90 border border-line rounded-md text-primary-400 text-xs font-medium hover:bg-primary-500 hover:text-ink transition-colors"
                       >
                         Edit
                       </button>
@@ -393,7 +401,7 @@ export default function LibraryPage() {
                           onClick={(e) => e.stopPropagation()}
                           title="Download"
                           aria-label={`Download ${item.title || "clip"}`}
-                          className="px-2.5 py-1 bg-[#121916]/90 border border-line rounded-md text-[#EAF0ED] text-xs font-medium hover:border-line transition-colors"
+                          className="px-2.5 py-1 bg-surface-1/90 border border-line rounded-md text-fg text-xs font-medium hover:border-line-input transition-colors"
                         >
                           ↓
                         </a>
@@ -403,7 +411,7 @@ export default function LibraryPage() {
                         onClick={(e) => void handleShare(e, item)}
                         title="Share"
                         aria-label={`Share ${item.title || "clip"}`}
-                        className="px-2.5 py-1 bg-[#121916]/90 border border-line rounded-md text-[#EAF0ED] text-xs font-medium hover:border-line transition-colors"
+                        className="px-2.5 py-1 bg-surface-1/90 border border-line rounded-md text-fg text-xs font-medium hover:border-line-input transition-colors"
                       >
                         →
                       </button>
@@ -412,7 +420,7 @@ export default function LibraryPage() {
 
                   <div className="p-4 flex flex-col flex-1 justify-between">
                     <div>
-                      <div className="flex items-center justify-between text-xs text-[#8A9A94] mb-1">
+                      <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
                         <span className="uppercase tracking-wider">
                           {item.creator
                             ? `Creator: ${item.creator}`
@@ -423,7 +431,7 @@ export default function LibraryPage() {
                           {Math.round(item.clip.score ?? item.score ?? 0)}
                         </span>
                       </div>
-                      <h3 className="text-base font-semibold text-[#EAF0ED] leading-snug">
+                      <h3 className="text-base font-semibold text-fg leading-snug">
                         {item.title}
                       </h3>
                     </div>
@@ -438,7 +446,11 @@ export default function LibraryPage() {
                         onClick={() =>
                           void handleAction(item.jobId, item.start, "reject")
                         }
-                        className="flex-1 py-2 px-3 bg-transparent border border-line rounded-md text-[#B7C4BE] hover:border-line hover:text-danger text-xs font-medium disabled:opacity-50 transition-colors"
+                        className="btn-secondary flex-1"
+                        style={{
+                          padding: "var(--s2) var(--s3)",
+                          fontSize: "var(--text-xs)",
+                        }}
                       >
                         Reject
                       </button>
@@ -448,7 +460,11 @@ export default function LibraryPage() {
                         onClick={() =>
                           void handleAction(item.jobId, item.start, "post")
                         }
-                        className="flex-1 py-2 px-3 bg-primary-400 border-none rounded-md text-ink hover:bg-[#2FD38C] text-xs font-semibold disabled:opacity-50 transition-colors"
+                        className="btn-primary flex-1"
+                        style={{
+                          padding: "var(--s2) var(--s3)",
+                          fontSize: "var(--text-xs)",
+                        }}
                       >
                         Post / Schedule
                       </button>
@@ -461,7 +477,7 @@ export default function LibraryPage() {
         )}
 
         {selectedIds.length > 0 && (
-          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#121916] border border-line text-[#EAF0ED] px-6 py-3 rounded-full flex items-center gap-6 shadow-xl z-50">
+          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-surface-1 border border-line text-fg px-6 py-3 rounded-full flex items-center gap-6 z-50">
             <span className="text-sm font-medium">
               {selectedIds.length} clip{selectedIds.length > 1 ? "s" : ""}{" "}
               selected
@@ -471,7 +487,12 @@ export default function LibraryPage() {
                 type="button"
                 disabled={actionLoading === "bulk-reject"}
                 onClick={() => void handleBulkAction("reject")}
-                className="bg-danger border border-line text-danger px-3.5 py-1.5 rounded-full text-xs font-medium hover:bg-[#3A181B] disabled:opacity-50"
+                className="btn-danger"
+                style={{
+                  padding: "var(--s1) var(--s3)",
+                  fontSize: "var(--text-xs)",
+                  borderRadius: "var(--r-pill)",
+                }}
               >
                 Reject Selected
               </button>
@@ -479,21 +500,26 @@ export default function LibraryPage() {
                 type="button"
                 disabled={actionLoading === "bulk-post"}
                 onClick={() => void handleBulkAction("post")}
-                className="bg-primary-400 text-ink px-3.5 py-1.5 rounded-full text-xs font-semibold hover:bg-[#2FD38C] disabled:opacity-50"
+                className="btn-primary"
+                style={{
+                  padding: "var(--s1) var(--s3)",
+                  fontSize: "var(--text-xs)",
+                  borderRadius: "var(--r-pill)",
+                }}
               >
                 Post / Schedule Selected
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedIds([])}
-                className="text-xs text-[#8A9A94] hover:text-[#EAF0ED]"
+                className="text-xs text-fg-muted hover:text-fg"
               >
                 Clear
               </button>
             </div>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

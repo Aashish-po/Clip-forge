@@ -7,7 +7,7 @@
 
   /* Neutrals */
   --bg: #070a08;
-  --surface-1: #0a0d0b;
+  --surface-1: #0f1512;
   --surface-2: #121916;
   --border: #26312d;
   --border-input: #657770;
@@ -70,9 +70,10 @@
   --ease: 140ms ease;
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
 
 html,
 body,
@@ -178,6 +179,7 @@ svg {
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+}
 }
 
 /* --- small helpers used everywhere --- */

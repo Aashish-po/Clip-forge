@@ -1,6 +1,9 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChangeEvent, DragEvent, FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Check, Film, Link2, Upload } from "lucide-react";
 import { apiFetch, useSync } from "../lib/api";
+import { EmptyState, PageHeader } from "../components/ui";
 
 interface ClipSummary {
   thumb?: string;
@@ -20,15 +23,8 @@ interface InboxResponse {
   clips?: InboxEntry[];
 }
 
-const VIDEO_EXTENSIONS = [
-  ".mp4",
-  ".mov",
-  ".mkv",
-  ".webm",
-  ".m4v",
-  ".ts",
-  ".flv",
-];
+const VIDEO_EXTENSIONS = [".mp4", ".mov", ".mkv", ".webm", ".m4v", ".ts", ".flv"];
+const ACCEPT = `video/*,${VIDEO_EXTENSIONS.join(",")}`;
 
 function isVideoFile(file: File): boolean {
   return (
@@ -37,11 +33,72 @@ function isVideoFile(file: File): boolean {
   );
 }
 
+type SourceKind = "youtube" | "twitch" | "kick" | "direct" | "other";
+
+const SOURCE_LABEL: Record<SourceKind, string> = {
+  youtube: "YouTube",
+  twitch: "Twitch",
+  kick: "Kick",
+  direct: "Video file link",
+  other: "Link",
+};
+
+const hostIs = (host: string, domain: string) =>
+  host === domain || host.endsWith(`.${domain}`);
+
+/**
+ * Validates and classifies what the user pasted. Unknown hosts are still
+ * accepted ("other"), because the backend may support more sites than we list.
+ */
+export function parseSource(raw: string): { kind: SourceKind; url: string } | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const candidate = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host.includes(".")) return null;
+
+  let kind: SourceKind = "other";
+  if (hostIs(host, "youtube.com") || host === "youtu.be") kind = "youtube";
+  else if (hostIs(host, "twitch.tv")) kind = "twitch";
+  else if (hostIs(host, "kick.com")) kind = "kick";
+  else if (VIDEO_EXTENSIONS.some((ext) => parsed.pathname.toLowerCase().endsWith(ext)))
+    kind = "direct";
+
+  return { kind, url: parsed.toString() };
+}
+
+type Notice = { tone: "ok" | "error"; text: string } | null;
+type Busy = "url" | "upload" | null;
+
+const SETUP_STEPS = [
+  {
+    label: "Add an AI provider",
+    hint: "Used for clip scoring and captions.",
+    to: "/app/settings",
+    external: false,
+  },
+  {
+    label: "Check your speech models",
+    hint: "Transcription languages are managed in Admin → Speech Models.",
+    to: "/admin",
+    external: true,
+  },
+];
+
 export default function Dashboard() {
   const [url, setUrl] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [jobs, setJobs] = useState<unknown[]>([]);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [touched, setTouched] = useState(false);
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [aiSetup, setAiSetup] = useState({ has_key: false, provider: "" });
+  const [speechSetup, setSpeechSetup] = useState({ defaultInstalled: false });
   const [recentClips, setRecentClips] = useState<InboxEntry[]>([]);
   const [dragActive, setDragActive] = useState(false);
   const urlInputRef = useRef<HTMLInputElement | null>(null);
@@ -49,14 +106,27 @@ export default function Dashboard() {
   const sync = useSync();
   const syncVersion = typeof sync?.v === "string" ? sync.v : "";
 
+  const source = parseSource(url);
+  const showInvalid = touched && url.trim() !== "" && source === null;
+  const canSubmit = source !== null && busy === null;
+
   const loadData = useCallback(async () => {
     try {
-      const [jobList, inbox] = await Promise.all([
-        apiFetch<unknown[]>("/api/jobs"),
+      const [jobList, inbox, status] = await Promise.all([
+        apiFetch<any[]>("/api/jobs"),
         apiFetch<InboxResponse>("/api/inbox"),
+        apiFetch<any>("/api/status"),
       ]);
       setJobs(Array.isArray(jobList) ? jobList : []);
       setRecentClips((inbox?.clips ?? []).slice(0, 4));
+
+      setAiSetup({
+        has_key: status?.ai?.has_key ?? false,
+        provider: status?.ai?.provider ?? ""
+      });
+      setSpeechSetup({
+        defaultInstalled: status?.speech?.en?.state === "ready"
+      });
     } catch {
       // Dashboard degrades gracefully when offline or unauthenticated.
     }
@@ -68,233 +138,319 @@ export default function Dashboard() {
 
   const uploadVideoFile = useCallback(
     async (file: File) => {
-      setLoading(true);
-      setError("");
+      setBusy("upload");
+      setNotice(null);
       try {
         const formData = new FormData();
         formData.append("file", file);
         formData.append("options", "{}");
         formData.append("creator", "");
-        await apiFetch("/api/upload", {
-          method: "POST",
-          body: formData,
-        });
+        await apiFetch("/api/upload", { method: "POST", body: formData });
+        setNotice({ tone: "ok", text: `Uploaded “${file.name}”. Clipping has started.` });
         await loadData();
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Upload failed");
+        setNotice({
+          tone: "error",
+          text: err instanceof Error ? err.message : "Upload failed",
+        });
       } finally {
-        setLoading(false);
+        setBusy(null);
       }
     },
     [loadData],
   );
 
-  const handleIngest = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleIngest = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!url.trim()) return;
-    setLoading(true);
-    setError("");
+    setTouched(true);
+    if (!source || busy) return;
+    setBusy("url");
+    setNotice(null);
     try {
       await apiFetch("/api/jobs", {
         method: "POST",
-        body: JSON.stringify({ url: url.trim() }),
+        body: JSON.stringify({ url: source.url }),
       });
       setUrl("");
+      setTouched(false);
+      setNotice({ tone: "ok", text: "Job started. Clips will appear in your Inbox." });
       await loadData();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to start job");
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Failed to start job",
+      });
     } finally {
-      setLoading(false);
+      setBusy(null);
     }
   };
 
-  const handleDrop = useCallback(
-    async (e: React.DragEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      setDragActive(false);
-      const files = Array.from(e.dataTransfer.files).filter(isVideoFile);
+  const acceptFiles = useCallback(
+    async (files: File[]) => {
       if (files.length === 0) return;
-      await uploadVideoFile(files[0]);
+      const video = files.find(isVideoFile);
+      if (!video) {
+        setNotice({
+          tone: "error",
+          text: "That file type isn’t supported. Use mp4, mov, mkv, webm, m4v or flv.",
+        });
+        return;
+      }
+      await uploadVideoFile(video);
     },
     [uploadVideoFile],
   );
 
-  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+  const hasFiles = (e: DragEvent<HTMLElement>) =>
+    Array.from(e.dataTransfer.types).includes("Files");
+
+  const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    setDragActive(false);
+    await acceptFiles(Array.from(e.dataTransfer.files));
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(e)) return;
     e.preventDefault();
     setDragActive(true);
   };
 
-  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
-    const nextTarget = e.relatedTarget as Node | null;
-    if (!nextTarget || !e.currentTarget.contains(nextTarget)) {
-      setDragActive(false);
-    }
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    const next = e.relatedTarget as Node | null;
+    if (!next || !e.currentTarget.contains(next)) setDragActive(false);
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file || !isVideoFile(file)) return;
-    await uploadVideoFile(file);
+    await acceptFiles(files);
   };
 
   const recentEntries = recentClips.map((c, idx) => {
     const status = c.clip.status || "Processing";
-    const isReady = status === "Ready" || status === "done";
     return {
       id: `${c.jobId}-${c.start ?? idx}`,
       thumb: c.clip.thumb || `/media/${c.jobId}/thumb.jpg`,
       title: c.clip.title || c.title || "Clip",
       status,
-      isReady,
+      isReady: status === "Ready" || status === "done",
       score: Math.round(c.clip.score || 0),
     };
   });
 
+      const steps = [
+        !aiSetup.has_key,
+        !speechSetup.defaultInstalled,
+        jobs.length === 0
+      ];
+      const isFirstRun = steps.some(Boolean);
+
+
   return (
     <div
-      className="max-w-6xl mx-auto space-y-8 px-4 md:px-0"
-      onDrop={handleDrop}
+      className="page"
+      onDrop={(e) => void handleDrop(e)}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
     >
       <input
         ref={fileInputRef}
         type="file"
-        accept="video/*,.mp4,.mov,.mkv,.webm,.m4v,.ts,.flv"
+        accept={ACCEPT}
         onChange={(e) => void handleFileChange(e)}
-        className="hidden"
+        hidden
       />
 
       {dragActive && (
-        <div className="fixed inset-0 z-50 bg-(--primary-500)/10 border border-(--border)/50 rounded-[14px] flex items-center justify-center pointer-events-none">
-          <div className="bg-(--bg)/95 border border-line rounded-[14px] p-8 text-center backdrop-blur-sm">
-            <div className="text-primary-500 font-medium text-lg mb-2">
-              Drop video file here
-            </div>
-            <p className="text-fg-secondary text-sm">
-              mp4, mov, mkv, webm
-            </p>
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay-box">
+            <p className="strong">Drop your video to start clipping</p>
+            <p className="muted small">mp4, mov, mkv, webm, m4v, flv</p>
           </div>
         </div>
       )}
 
-      <section className="bg-(--surface) border border-line rounded-[18px] p-8 md:p-12 text-center space-y-6">
-        <div className="space-y-2">
-          <h1 className="text-3xl font-bold text-fg tracking-tight">
-            Create AI-Powered Clips in Minutes
+      <PageHeader
+        title="Dashboard"
+        subtitle="Turn long videos and streams into vertical clips."
+      />
+
+      <section className="card hero" aria-labelledby="ingest-title">
+        <div>
+          <h1 id="ingest-title" className="page-title" style={{ fontSize: "var(--text-3xl)" }}>
+            Create AI-powered clips in minutes
           </h1>
-          <p className="text-fg-secondary text-sm max-w-lg mx-auto">
-            Paste a YouTube, Twitch, or Kick link — or drag a video file — to
-            extract vertical clips.
+          <p className="hero-sub">
+            Paste a YouTube, Twitch or Kick link, or drop a video file, to extract vertical clips.
           </p>
         </div>
 
-        <form
-          onSubmit={handleIngest}
-          className="flex flex-col md:flex-row items-center gap-4 max-w-3xl mx-auto"
-        >
-          <div className="flex-1 w-full">
-            <input
-              ref={urlInputRef}
-              type="text"
-              autoComplete="off"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="Paste YouTube, Twitch, or Video Link"
-              className="w-full px-5 py-4 rounded-xl bg-bg border border-line text-fg placeholder-fg-secondary focus:outline-none focus:border-line transition-colors"
-            />
-            {error && (
-              <p className="text-left text-xs text-danger mt-1">{error}</p>
-            )}
-          </div>
-          <button
-            type="submit"
-            disabled={loading || !url.trim()}
-            className="bg-primary-500 hover:bg-primary-hover text-ink font-semibold px-8 py-4 rounded-xl text-base transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-          >
-            {loading ? "Ingesting…" : "Ingest & Clip"}
+        <form className="ingest" onSubmit={(e) => void handleIngest(e)} noValidate>
+          <label htmlFor="source-url" className="sr-only">
+            Video link
+          </label>
+          <input
+            id="source-url"
+            ref={urlInputRef}
+            className="input"
+            type="text"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onBlur={() => setTouched(true)}
+            placeholder="https://www.youtube.com/watch?v=…"
+            aria-invalid={showInvalid}
+            aria-describedby="source-hint"
+          />
+          <button type="submit" className="btn-primary lg" disabled={!canSubmit}>
+            <Link2 size={18} aria-hidden="true" />
+            {busy === "url" ? "Starting…" : "Ingest & clip"}
           </button>
         </form>
 
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="text-xs text-fg-muted hover:text-fg-secondary underline decoration-line hover:decoration-primary-400 transition-colors"
-        >
-          Or drag &amp; drop / choose a video file
-        </button>
-      </section>
-
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-fg">
-            Recent Activity
-          </h2>
-          {jobs.length > 0 && (
-            <Link
-              to="/app/library"
-              className="text-sm text-primary-400 hover:underline"
-            >
-              View Library →
-            </Link>
+        <div className="ingest-meta" id="source-hint">
+          {showInvalid ? (
+            <span className="field-error">Enter a valid link, for example https://youtu.be/…</span>
+          ) : source ? (
+            <span className="chip ok">
+              <Check size={12} aria-hidden="true" />
+              {SOURCE_LABEL[source.kind]} detected
+            </span>
+          ) : (
+            <span className="muted small">YouTube, Twitch, Kick, or a direct video link</span>
           )}
         </div>
 
-        {jobs.length === 0 ? (
-          <div className="bg-(--surface) border border-line rounded-xl p-10 text-center">
-            <div className="w-10 h-10 rounded-[10px] bg-(--surface) flex items-center justify-center mx-auto mb-4">
-              <span className="text-fg-secondary"></span>
-            </div>
-            <h3 className="font-semibold text-fg mb-2">
-              Create your first clip
-            </h3>
-            <p className="text-fg-secondary text-sm max-w-xs mx-auto mb-6">
-              Paste a link above to start generating AI-powered clips from your
-              videos.
-            </p>
-            <button
-              type="button"
-              onClick={() => urlInputRef.current?.focus()}
-              className="inline-flex items-center gap-2 bg-primary-500 text-ink font-semibold px-5 py-2.5 rounded-[10px] text-sm transition-colors hover:bg-primary-hover"
-            >
-              Paste a link
-            </button>
+        <button
+          type="button"
+          className="dropzone"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={busy !== null}
+        >
+          <Upload size={20} aria-hidden="true" />
+          <span className="strong">
+            {busy === "upload" ? "Uploading…" : "Drop a video here or click to browse"}
+          </span>
+          <span className="muted small">mp4, mov, mkv, webm, m4v, flv</span>
+        </button>
+
+        {notice && (
+          <div
+            className={`notice ${notice.tone}`}
+            role={notice.tone === "error" ? "alert" : "status"}
+          >
+            <span>{notice.text}</span>
+            {notice.tone === "ok" && (
+              <Link to="/app/inbox" className="nowrap" style={{ marginLeft: "auto" }}>
+                Open Inbox →
+              </Link>
+            )}
           </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        )}
+      </section>
+
+      {isFirstRun && (
+        <section className="card stack" aria-labelledby="setup-title">
+          <h2 id="setup-title" className="card-title">
+            Get set up
+          </h2>
+          <ol className="checklist">
+            {SETUP_STEPS.map((step, i) => (
+              <li key={step.label}>
+                <span className="check-dot" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <div>
+                  {step.external ? (
+                    <a href={step.to} className="strong">
+                      {step.label}
+                    </a>
+                  ) : (
+                    <Link to={step.to} className="strong">
+                      {step.label}
+                    </Link>
+                  )}
+                  <p className="muted small">{step.hint}</p>
+                </div>
+              </li>
+            ))}
+            <li>
+              <span className="check-dot" aria-hidden="true">
+                3
+              </span>
+              <div>
+                <span className="strong">Create your first clip</span>
+                <p className="muted small">Paste a link or drop a file above.</p>
+              </div>
+            </li>
+          </ol>
+        </section>
+      )}
+
+      <section className="stack" aria-labelledby="recent-title">
+        <div className="row between">
+          <h2 id="recent-title" className="card-title">
+            Recent activity
+          </h2>
+          {!isFirstRun && <Link to="/app/library">View library →</Link>}
+        </div>
+
+        {recentEntries.length > 0 ? (
+          <div className="clip-grid">
             {recentEntries.map((item) => (
-              <div
-                key={item.id}
-                className="relative group bg-[#121916] border border-line rounded-xl overflow-hidden aspect-square"
-              >
+              <Link key={item.id} to="/app/inbox" className="clip-card">
                 <img
                   src={item.thumb}
-                  alt={item.title}
-                  className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity duration-300"
+                  alt=""
+                  loading="lazy"
                   onError={(e) => {
-                    e.currentTarget.style.display = "none";
+                    e.currentTarget.style.visibility = "hidden";
                   }}
                 />
-                <div className="absolute inset-0 bg-black/40 group-hover:bg-black/0 transition-colors duration-300">
-                  <div className="absolute top-2 left-2 flex items-center gap-1 px-2 py-1 rounded-md bg-black/60 backdrop-blur-sm">
-                    <span className="w-2 h-2 rounded-full bg-primary-500" />
-                    <span className="text-[10px] font-medium text-[#EAF0ED]">
-                      {item.status}
-                    </span>
-                  </div>
-                  {item.score > 0 && (
-                    <div className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-black/60 backdrop-blur-sm text-[10px] font-medium text-[#EAF0ED]">
-                      {item.score}
-                    </div>
-                  )}
+                <div className="clip-card-shade" />
+                <div className="clip-card-top">
+                  <span className="badge-solid">
+                    <span className={`dot${item.isReady ? " ready" : ""}`} />
+                    {item.status}
+                  </span>
+                  {item.score > 0 && <span className="badge-solid mono">{item.score}</span>}
                 </div>
-                <div className="absolute bottom-2 left-2 px-2 py-1 rounded-md bg-black/70 backdrop-blur-sm text-[11px] text-[#EAF0ED] truncate max-w-[80%]">
-                  {item.title}
-                </div>
-              </div>
+                <div className="clip-card-title truncate">{item.title}</div>
+              </Link>
             ))}
           </div>
+        ) : isFirstRun ? (
+          <EmptyState
+            icon={<Film size={20} />}
+            title="No clips yet"
+            action={
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => urlInputRef.current?.focus()}
+              >
+                Paste a link
+              </button>
+            }
+          >
+            Clips from your videos and streams show up here once they’re generated.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            icon={<Film size={20} />}
+            title="Your jobs are still processing"
+            action={
+              <Link to="/app/inbox" className="btn-secondary">
+                Open Inbox
+              </Link>
+            }
+          >
+            New clips appear in the Inbox as soon as they’re ready for review.
+          </EmptyState>
         )}
       </section>
     </div>

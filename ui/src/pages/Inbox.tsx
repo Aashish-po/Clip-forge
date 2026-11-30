@@ -7,7 +7,10 @@ import {
   formatDuration,
   clipThumbUrl,
   clipDownloadUrl,
+  clipScore,
 } from "../lib/clips";
+import { Badge } from "../components/Badge";
+import { EmptyState, PageHeader } from "../components/ui";
 
 interface InboxResponse {
   clips?: ClipItem[];
@@ -141,50 +144,51 @@ export function InboxPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-6 text-left w-full box-border space-y-6">
-      <header className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-fg">
-            Inbox
-          </h1>
-          <p className="text-sm text-fg-secondary mt-1">
-            Review ready clips generated from your source videos.
-          </p>
-        </div>
-        {clips.length > 0 && (
-          <button
-            type="button"
-            onClick={selectAll}
-            className="px-3 py-1.5 bg-transparent border border-line rounded-md text-fg-secondary hover:border-line text-sm transition-colors"
-          >
-            {selectedIds.length === clips.length
-              ? "Deselect All"
-              : "Select All"}
-          </button>
-        )}
-      </header>
+      <PageHeader
+        title="Inbox"
+        subtitle="Review ready clips generated from your source videos."
+        actions={
+          clips.length > 0 && (
+            <button
+              type="button"
+              onClick={selectAll}
+              className="btn-secondary"
+            >
+              {selectedIds.length === clips.length
+                ? "Deselect All"
+                : "Select All"}
+            </button>
+          )
+        }
+      />
 
       {errorMsg && (
-        <div className="bg-danger border border-line text-danger rounded-lg px-4 py-3 text-sm">
+        <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
           {errorMsg}
         </div>
       )}
 
       {statusMsg && !errorMsg && (
-        <div className="bg-primary-400 border border-line text-primary-400 rounded-lg px-4 py-3 text-sm">
+        <div className="notice ok" role="status" style={{ maxWidth: "none" }}>
           {statusMsg}
         </div>
       )}
 
       {clips.length === 0 ? (
-        <div className="p-16 text-center bg-(--surface) rounded-xl border border-dashed border-line mt-6">
-          <h2 className="text-lg font-semibold text-fg mb-2">
-            Inbox is empty
-          </h2>
-          <p className="text-fg-secondary text-sm max-w-md mx-auto">
-            No clips waiting for review. Add a video link or process jobs to
-            generate clips.
-          </p>
-        </div>
+        <EmptyState
+          title="Inbox is empty"
+          action={
+            <button
+              type="button"
+              onClick={() => navigate("/app/dashboard")}
+              className="btn-primary"
+            >
+              Paste a link
+            </button>
+          }
+        >
+          No clips waiting for review. Add a video link or process jobs to generate clips.
+        </EmptyState>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 pb-24">
           {clips.map((item) => {
@@ -201,7 +205,7 @@ export function InboxPage() {
                 key={key}
                 onClick={() => toggleSelect(key)}
                 className={`bg-surface-2 border-2 rounded-xl overflow-hidden flex flex-col cursor-pointer transition-colors ${
-                  isSelected ? "border-line" : "border-line"
+                  isSelected ? "border-primary-500" : "border-line"
                 }`}
               >
                 <div className="relative h-44 bg-black">
@@ -224,7 +228,7 @@ export function InboxPage() {
                           `/app/studio?job=${encodeURIComponent(item.jobId)}`,
                         );
                       }}
-                      className="px-2.5 py-1 bg-(--surface)/90 border border-line rounded-md text-primary-400 text-xs font-medium hover:bg-primary-400 hover:text-ink transition-colors"
+                      className="px-2.5 py-1 bg-surface-1/90 border border-line rounded-md text-primary-400 text-xs font-medium hover:bg-primary-500 hover:text-ink transition-colors"
                     >
                       Edit
                     </button>
@@ -235,7 +239,7 @@ export function InboxPage() {
                         onClick={(e) => e.stopPropagation()}
                         title="Download"
                         aria-label={`Download ${item.title || "clip"}`}
-                        className="px-2.5 py-1 bg-(--surface)/90 border border-line rounded-md text-fg text-xs font-medium hover:border-line transition-colors"
+                        className="px-2.5 py-1 bg-surface-1/90 border border-line rounded-md text-fg text-xs font-medium hover:border-line-input transition-colors"
                       >
                         ↓
                       </a>
@@ -245,7 +249,7 @@ export function InboxPage() {
                       onClick={(e) => void handleShare(e, item)}
                       title="Share"
                       aria-label={`Share ${item.title || "clip"}`}
-                      className="px-2.5 py-1 bg-(--surface)/90 border border-line rounded-md text-fg text-xs font-medium hover:border-line transition-colors"
+                      className="px-2.5 py-1 bg-surface-1/90 border border-line rounded-md text-fg text-xs font-medium hover:border-line-input transition-colors"
                     >
                       →
                     </button>
@@ -258,10 +262,10 @@ export function InboxPage() {
                       <span className="uppercase tracking-wider">
                         {item.creator ? `Creator: ${item.creator}` : "General"}
                       </span>
-                      <span>
-                        {formatDuration(Math.max(0, durationSec))} • Score{" "}
-                        {Math.round(item.clip?.score || 0)}
-                      </span>
+                      <Badge variant="primary">
+                        {formatDuration(Math.max(0, durationSec))} • AI Score{" "}
+                        {clipScore(item)}
+                      </Badge>
                     </div>
                     <h3 className="text-base font-semibold text-fg leading-snug">
                       {item.title || "Untitled Clip"}
@@ -301,7 +305,7 @@ export function InboxPage() {
       )}
 
       {selectedIds.length > 0 && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-(--surface) border border-line text-fg px-6 py-3 rounded-full flex items-center gap-6 shadow-xl z-50">
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-surface-1 border border-line text-fg px-6 py-3 rounded-full flex items-center gap-6 z-50">
           <span className="text-sm font-medium">
             {selectedIds.length} clip{selectedIds.length > 1 ? "s" : ""}{" "}
             selected
@@ -311,7 +315,12 @@ export function InboxPage() {
               type="button"
               disabled={actionLoading === "bulk-reject"}
               onClick={() => void handleBulkAction("reject")}
-              className="bg-danger border border-line text-danger px-3.5 py-1.5 rounded-full text-xs font-medium hover:bg-(--danger-hover) disabled:opacity-50"
+              className="btn-danger"
+              style={{
+                padding: "var(--s1) var(--s3)",
+                fontSize: "var(--text-xs)",
+                borderRadius: "var(--r-pill)",
+              }}
             >
               Reject Selected
             </button>
@@ -319,7 +328,12 @@ export function InboxPage() {
               type="button"
               disabled={actionLoading === "bulk-post"}
               onClick={() => void handleBulkAction("post")}
-              className="bg-primary-400 text-ink px-3.5 py-1.5 rounded-full text-xs font-semibold hover:text-primary-hover disabled:opacity-50"
+              className="btn-primary"
+              style={{
+                padding: "var(--s1) var(--s3)",
+                fontSize: "var(--text-xs)",
+                borderRadius: "var(--r-pill)",
+              }}
             >
               Post / Schedule Selected
             </button>
