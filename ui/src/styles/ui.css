@@ -1,6 +1,35 @@
 /* Shared UI primitives. Tokens only (no raw hex) so check-tokens.mjs stays green.
    Import AFTER components.css. */
 
+/* Light theme overrides */
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Neutrals - Light */
+  --bg: #f6f8f7;
+  --surface-1: #ffffff;
+  --surface-2: #eef0ef;
+  --border: #d0d8d4;
+  --border-input: #9ab0a8;
+  --text-primary: #0f1713;
+  --text-secondary: #3d4a44;
+  --text-muted: #6b7b73;
+  --ink: #f6f8f7;
+
+  /* Brand - slightly adjusted for light mode */
+  --primary-500: #059669;
+  --primary-hover: #047857;
+  --primary-pressed: #065f46;
+  --primary-400: #10b981;
+  --highlight-lime: #84a927;
+  --accent-amber: #d97706;
+  --brand-gradient: linear-gradient(135deg, #059669, #10b981);
+
+  /* Semantic */
+  --danger: #dc2626;
+  --danger-text-small: #ef4444;
+}
+
 /* ---------- Buttons ---------- */
 .btn-primary:disabled {
   background: var(--surface-2);
@@ -118,6 +147,11 @@
   color: var(--primary-400);
   border-color: var(--primary-pressed);
   background: color-mix(in srgb, var(--primary-500) 10%, var(--surface-2));
+}
+.chip.ok {
+  color: var(--primary-400);
+  border-color: var(--primary-pressed);
+  background: color-mix(in srgb, var(--primary-500) 14%, var(--surface-2));
 }
 
 /* ---------- Drop zone ---------- */
@@ -315,6 +349,189 @@
 }
 .dot.ready {
   background: var(--primary-400);
+}
+
+/* ---------- Theme toggle button (topbar) ---------- */
+.theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  transition:
+    background-color var(--ease),
+    color var(--ease),
+    border-color var(--ease);
+}
+.theme-btn:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-color: var(--border-input);
+}
+.theme-btn .theme-icon {
+  display: none;
+}
+.theme-btn .theme-icon.moon {
+  display: block;
+}
+[data-theme="light"] .theme-btn .theme-icon.sun {
+  display: block;
+}
+[data-theme="light"] .theme-btn .theme-icon.moon {
+  display: none;
+}
+
+/* ---------- Theme demo page ---------- */
+.theme-switch {
+  display: inline-flex;
+  gap: var(--s1);
+  padding: var(--s1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.theme-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s4);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--ease),
+    color var(--ease);
+}
+.theme-switch-btn:hover {
+  color: var(--text-primary);
+}
+.theme-switch-btn.active {
+  background: var(--surface-1);
+  color: var(--primary-400);
+}
+
+.token-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--s3);
+}
+.swatch {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.swatch-chip {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+}
+.swatch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.swatch-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.swatch-var {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.theme-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--s4);
+}
+
+.preview-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: var(--s5);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.preview-head .card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.preview-title {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.preview-sub {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  max-width: 48ch;
+}
+.preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.preview-input {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.preview-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.preview-status {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.preview-notice {
+  max-width: none;
+}
+
+@media (max-width: 640px) {
+  .theme-switch {
+    width: 100%;
+  }
+  .theme-switch-btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+  .theme-previews {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ---------- Account menu ---------- */

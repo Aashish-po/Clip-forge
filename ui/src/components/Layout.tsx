@@ -7,11 +7,15 @@ import {
   LayoutDashboard,
   Library,
   Menu,
+  Moon,
+  Palette,
   Radio,
   Scissors,
   Settings,
+  Sun,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useTheme } from "../lib/theme";
 import logoUrl from "../assets/logo-light.svg";
 
 interface NavItem {
@@ -42,7 +46,10 @@ const navGroups: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "System",
-    items: [{ to: "/app/settings", label: "Settings", icon: Settings }],
+    items: [
+      { to: "/app/settings", label: "Settings", icon: Settings },
+      { to: "/app/theme", label: "Theme", icon: Palette },
+    ],
   },
 ];
 
@@ -52,9 +59,12 @@ const titles = new Map(
 
 export default function Layout() {
   const { pathname } = useLocation();
+  const { theme, setTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
 
   // Per-route tab title.
   useEffect(() => {
@@ -144,6 +154,16 @@ export default function Layout() {
           </div>
 
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="theme-btn"
+              aria-label="Toggle theme"
+              onClick={() => toggleTheme()}
+            >
+              <Sun size={18} aria-hidden="true" className="theme-icon sun" />
+              <Moon size={18} aria-hidden="true" className="theme-icon moon" />
+            </button>
+
             <div className="menu-wrap" ref={menuRef}>
               <button
                 type="button"

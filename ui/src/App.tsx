@@ -7,6 +7,7 @@ import Studio from "./pages/Studio";
 import Library from "./pages/Library";
 import Autopilot from "./pages/Autopilot";
 import Settings from "./pages/Settings";
+import ThemeDemo from "./pages/ThemeDemo";
 import Admin from "./pages/admin";
 import NotFound from "./pages/NotFound";
 import Landing from "./pages/Landing";
@@ -40,6 +41,7 @@ export default function App() {
           <Route path="library" element={<Library />} />
           <Route path="autopilot" element={<Autopilot />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="theme" element={<ThemeDemo />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>
