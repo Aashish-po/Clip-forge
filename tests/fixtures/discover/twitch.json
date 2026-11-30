@@ -1,0 +1,42 @@
+{
+  "data": {
+    "streams": {
+      "edges": [
+        {
+          "cursor": "fixture-next",
+          "node": {
+            "viewersCount": 1200,
+            "title": "A fixture gaming stream",
+            "language": "EN",
+            "game": {"displayName": "Fixture Game"},
+            "previewImageURL": "https://static-cdn.jtvnw.net/previews-ttv/live_user_fixture_channel-440x248.jpg",
+            "contentClassificationLabels": [],
+            "broadcaster": {
+              "login": "fixture_channel",
+              "displayName": "Fixture Channel",
+              "profileImageURL": "https://static-cdn.jtvnw.net/fixture-avatar.png",
+              "followers": {"totalCount": 45000}
+            }
+          }
+        },
+        {
+          "cursor": "fixture-chat",
+          "node": {
+            "viewersCount": 900,
+            "title": "Fixture conversation",
+            "language": "EN",
+            "game": {"displayName": "Just Chatting"},
+            "previewImageURL": "https://static-cdn.jtvnw.net/previews-ttv/live_user_fixture_chat-440x248.jpg",
+            "contentClassificationLabels": [{"id": "MatureGame"}],
+            "broadcaster": {
+              "login": "fixture_chat",
+              "displayName": "Fixture Chat",
+              "profileImageURL": "https://static-cdn.jtvnw.net/fixture-chat.png",
+              "followers": {"totalCount": 5000}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

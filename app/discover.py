@@ -14,7 +14,9 @@ for creators and is safe to show as-is; exception text is never sent to the page
 
 from __future__ import annotations
 
+import http.client
 import json
+import math
 import re
 import threading
 import time
@@ -197,7 +199,15 @@ def image_url(url: str, width: int) -> str:
         port = parsed.port
     except ValueError:
         return ""
-    if parsed.scheme != "https" or not _host_ok(parsed.hostname or "") or port not in (None, 443):
+    if (
+        parsed.scheme != "https"
+        or not _host_ok(parsed.hostname or "")
+        or port not in (None, 443)
+        or parsed.username
+        or parsed.password
+        or width not in IMAGE_WIDTHS
+        or any(ord(ch) < 32 for ch in url)
+    ):
         return ""
     return "/api/discover/img?" + urllib.parse.urlencode({"u": url, "w": width})
 
@@ -213,7 +223,7 @@ def image(url: str, width: Any) -> tuple[bytes, str]:
         w = int(str(width))
     except (TypeError, ValueError) as e:
         raise BadImage("unknown size") from e
-    if w not in IMAGE_WIDTHS or len(url) > 600:
+    if w not in IMAGE_WIDTHS or len(url) > 600 or any(ord(ch) < 32 for ch in url):
         raise BadImage("refused")
     try:
         parsed = urlparse(url)
@@ -264,7 +274,7 @@ def _fetch_image(url: str) -> tuple[bytes, str]:
     except urllib.error.HTTPError as e:
         # 30x included: the opener refuses to follow them, and so does this.
         raise BadImage("refused") from e
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
         raise BadImage("refused") from e
     if not data or len(data) > MAX_IMAGE:
         raise BadImage("too big")
@@ -355,11 +365,10 @@ def _is_game(game: str) -> bool:
 def _number(value: Any) -> int:
     if isinstance(value, bool):
         return 0
-    if isinstance(value, (int, float)):
-        return int(value)
     try:
-        return int(float(str(value)))
-    except (TypeError, ValueError):
+        number = float(value)
+        return max(0, int(number)) if math.isfinite(number) else 0
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -434,11 +443,33 @@ def _twitch_rows(lang: str, gaming: bool) -> list[dict[str, Any]]:
 
 
 def _entry_channels(entry: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Only canonical platform channels may enter live lookups, including older creator records.
+
+    In particular, a saved `youtube` field is not permission to fetch an arbitrary URL with /live added.
+    """
     out: list[tuple[str, str]] = []
     for platform, key in (("Twitch", "twitch"), ("YouTube", "youtube"), ("Kick", "kick")):
         url = str(entry.get(key) or "").strip()
-        if url:
-            out.append((platform, url))
+        if not url or len(url) > 300 or any(ord(ch) < 32 for ch in url):
+            continue
+        try:
+            parsed = urlparse(url if "://" in url else "https://" + url)
+            if parsed.scheme not in ("http", "https") or parsed.username or parsed.password or parsed.port not in (None, 80, 443):
+                continue
+        except ValueError:
+            continue
+        host = (parsed.hostname or "").lower()
+        path = parsed.path.rstrip("/")
+        if key == "youtube" and host in ("youtube.com", "www.youtube.com", "m.youtube.com"):
+            path = re.sub(r"/(live|videos|streams|featured)$", "", path)
+            if re.fullmatch(r"/(?:@[\w.-]+|(?:channel|c|user)/[\w.-]+)", path):
+                out.append((platform, "https://www.youtube.com" + path))
+        elif key == "twitch" and host in ("twitch.tv", "www.twitch.tv"):
+            if re.fullmatch(r"/[a-zA-Z0-9_]{2,40}", path):
+                out.append((platform, "https://www.twitch.tv" + path.lower()))
+        elif key == "kick" and host in ("kick.com", "www.kick.com"):
+            if re.fullmatch(r"/[a-zA-Z0-9_-]{2,40}", path):
+                out.append((platform, "https://kick.com" + path.lower()))
     return out
 
 
@@ -447,7 +478,7 @@ def _kick_rows(lang: str) -> list[dict[str, Any]]:
     ones they can actually clip."""
     try:
         mine = creators.all_creators()
-    except Exception:  # noqa: BLE001 - no signed-in user, or a broken record: simply no Kick rows
+    except ctx.NoUser:
         return []
     picks: list[tuple[Mapping[str, Any], str]] = []
     for c in mine:
@@ -455,31 +486,19 @@ def _kick_rows(lang: str) -> list[dict[str, Any]]:
             break
         channels = c.get("channels")
         urls = channels if isinstance(channels, Mapping) else {}
-        url = str(urls.get("kick") or "")
-        if not url and "kick.com" in str(c.get("channel") or ""):
-            url = str(c.get("channel") or "")
-        if url:
-            picks.append((c, url))
+        url = str(urls.get("kick") or c.get("channel") or "")
+        valid = _entry_channels({"kick": url})
+        if valid:
+            picks.append((c, valid[0][1]))
     if not picks:
         return []
 
-    states: dict[int, dict[str, Any]] = {}
-    pool = ThreadPoolExecutor(max_workers=min(4, len(picks)))
-    try:
-        jobs = [(i, pool.submit(profiles.live_shared, "Kick", url)) for i, (_, url) in enumerate(picks)]
-        done, _pending = wait([f for _, f in jobs], timeout=6)
-        for i, future in jobs:
-            if future in done:
-                try:
-                    states[i] = future.result()
-                except Exception:  # noqa: BLE001
-                    states[i] = {}
-    finally:
-        pool.shutdown(wait=False)
-
+    states = _famous_live([
+        {"name": creator.get("name"), "kick": url} for creator, url in picks
+    ])
     rows: list[dict[str, Any]] = []
     for i, (creator, url) in enumerate(picks):
-        state = states.get(i) or {}
+        state = states.get(i, ("Kick", {}))[1]
         if not state.get("live"):
             continue
         slug = urlparse(url).path.strip("/").split("/")[0]
@@ -515,11 +534,22 @@ def top_live(lang: str = "en", kind: str = "all") -> dict[str, Any]:
     rows = cache.shared(
         f"top:{lang}:{kind}", TOP_TTL, lambda: _twitch_rows(lang, gaming)
     )
-    streams = [dict(r) for r in rows] + _kick_rows(lang)
+    kick = _kick_rows(lang)
+    if gaming:
+        kick = [r for r in kick if _is_game(r["game"])]
+    streams = [dict(r) for r in rows] + kick
     return {"streams": streams, "langs": LANG_LABELS}
 
 
 # ------------------------------------------------------------------ famous
+
+# Reuse bounded workers. A slow YouTube lookup must not spawn a fresh pool on every refresh.
+_live_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="discover")
+_live_slots = threading.BoundedSemaphore(48)
+
+
+def _live_done(_future: Future[dict[str, Any]]) -> None:
+    _live_slots.release()
 
 
 def _famous_live(picked: Sequence[Mapping[str, Any]]) -> dict[int, tuple[str, dict[str, Any]]]:
@@ -545,16 +575,23 @@ def _famous_live(picked: Sequence[Mapping[str, Any]]) -> dict[int, tuple[str, di
         return out
 
     jobs: list[tuple[int, str, Future[dict[str, Any]]]] = []
-    pool = ThreadPoolExecutor(max_workers=8)
     lived: dict[int, tuple[str, dict[str, Any]]] = {}
     try:
         for i, entry in enumerate(picked):
             for platform, url in _entry_channels(entry):
-                jobs.append((i, platform, pool.submit(profiles.live_shared, platform, url)))
-        deadline = time.time() + 6
+                if not _live_slots.acquire(blocking=False):
+                    continue
+                try:
+                    future = _live_pool.submit(profiles.live_shared, platform, url)
+                except RuntimeError:
+                    _live_slots.release()
+                    continue
+                future.add_done_callback(_live_done)
+                jobs.append((i, platform, future))
+        deadline = time.monotonic() + 6
         pending = {f for _, _, f in jobs}
         while pending:
-            left = deadline - time.time()
+            left = deadline - time.monotonic()
             if left <= 0:
                 break
             done, pending = wait(pending, timeout=left, return_when=FIRST_COMPLETED)
@@ -567,7 +604,8 @@ def _famous_live(picked: Sequence[Mapping[str, Any]]) -> dict[int, tuple[str, di
                     if state.get("live"):
                         lived[i] = (platform, state)
     finally:
-        pool.shutdown(wait=False)  # a slow YouTube check must not hold the page open
+        for _i, _platform, future in jobs:
+            future.cancel()  # discard queued work after the response's deadline
     return lived
 
 
@@ -587,11 +625,16 @@ def _famous_row(entry: Mapping[str, Any], live: tuple[str, dict[str, Any]] | Non
                 f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{embed}-440x248.jpg",
                 640,
             )
+        with _known_lock:
+            known = _known.get("twitch:" + embed.lower()) if platform == "Twitch" else None
         live_row = {
             "platform": platform.lower(),
             "viewers": _number(state.get("viewers")),
             "embed": embed,
             "thumb": thumb,
+            # Profile lookups do not report Twitch content labels. Require a click unless a discovery
+            # stream response explicitly established that the channel can autoplay.
+            "gated": bool(known.get("gated")) if known is not None else platform == "Twitch",
         }
     return {
         "key": f"{primary}:{handle or str(entry.get('name') or '').lower()}",

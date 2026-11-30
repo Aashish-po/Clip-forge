@@ -1,0 +1,11 @@
+{
+  "Kai Cenat": {
+    "twitch": {"live": true, "viewers": 2500, "title": "Fixture live channel", "embed": "kaicenat"}
+  },
+  "Tracked streamer": {
+    "youtube": {"live": true, "viewers": 400, "title": "Fixture tracked stream", "embed": "fixture-video-id"}
+  },
+  "Tracked Kick": {
+    "kick": {"live": true, "viewers": 250, "title": "Fixture Kick stream", "embed": "fixture-kick"}
+  }
+}

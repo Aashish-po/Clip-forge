@@ -1852,17 +1852,23 @@ def delete_campaign(key: str) -> dict[str, Any]:
 async def upload_campaign_logo(
     key: str, file: UploadFile = File(...)
 ) -> dict[str, Any]:
-    _feature_off(config.CAMPAIGNS)
-    max_bytes = config.MAX_LOGO_MB * 1024 * 1024
-    data = await file.read(max_bytes + 1)
-    if len(data) > max_bytes:
-        raise HTTPException(
-            413, f"That picture is too big. The limit is {config.MAX_LOGO_MB} MB."
-        )
     try:
-        return campaigns.set_logo(key, data)
+        _feature_off(config.CAMPAIGNS)
+        if campaigns.get_own(key) is None:
+            raise campaigns.NotFound(key)
+        max_bytes = config.MAX_LOGO_MB * 1024 * 1024
+        data = await file.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise HTTPException(
+                413, f"That picture is too big. The limit is {config.MAX_LOGO_MB} MB."
+            )
+        saved = campaigns.set_logo(key, data)
+        _disk.pop(ctx.uid(), None)
+        return saved
     except campaigns.NotFound as e:
         raise HTTPException(404, "No such campaign") from e
+    except campaigns.StorageFull as e:
+        raise HTTPException(507, str(e)) from e
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     finally:

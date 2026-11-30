@@ -8,7 +8,6 @@ import {
   Library,
   Menu,
   Moon,
-  Palette,
   Radio,
   Scissors,
   Settings,
@@ -20,6 +19,7 @@ import type { LucideIcon } from "lucide-react";
 import { useTheme } from "../lib/theme";
 import { apiFetch } from "../lib/api";
 import logoUrl from "../assets/logo-light.svg";
+import logoDark from "../assets/logo.svg";
 
 interface NavItem {
   to: string;
@@ -54,10 +54,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "System",
-    items: [
-      { to: "/app/settings", label: "Settings", icon: Settings },
-      { to: "/app/theme", label: "Theme", icon: Palette },
-    ],
+    items: [{ to: "/app/settings", label: "Settings", icon: Settings }],
   },
 ];
 
@@ -133,8 +130,11 @@ export default function Layout() {
         aria-label="Primary"
       >
         <div className="sidebar-brand">
-          {/* logo-light.svg already contains the "Clip Grid" wordmark. */}
-          <img src={logoUrl} alt="Clip Grid" />
+          {theme === "dark" ? (
+            <img src={logoUrl} alt="Clip Grid" />
+          ) : (
+            <img src={logoDark} alt="Clip Grid" />
+          )}
         </div>
 
         <nav className="nav">

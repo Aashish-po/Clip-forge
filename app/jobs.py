@@ -198,7 +198,13 @@ def clean_options(options: Any) -> dict[str, Any]:
             continue
         if k in LIMITS:
             lo, hi = LIMITS[k]
-            v = max(lo, min(hi, int(float(v))))
+            try:
+                number = float(v)
+            except (TypeError, ValueError, OverflowError) as e:
+                raise ValueError("That setting must be a finite number.") from e
+            if isinstance(v, bool) or not math.isfinite(number):
+                raise ValueError("That setting must be a finite number.")
+            v = max(lo, min(hi, int(number)))
         elif k == "style":
             v = v if v in render.STYLES else DEFAULTS["style"]
         elif k == "layout":
@@ -206,7 +212,12 @@ def clean_options(options: Any) -> dict[str, Any]:
         elif k == "lang":
             v = v if fetch_model.known(v) else DEFAULTS["lang"]
         else:  # range_start, range_end: seconds into the video
-            v = float(v)
+            if isinstance(v, bool):
+                raise ValueError("That part of the video isn't valid.")
+            try:
+                v = float(v)
+            except (TypeError, ValueError, OverflowError) as e:
+                raise ValueError("That part of the video isn't valid.") from e
             if not math.isfinite(v) or v < 0:
                 raise ValueError("That part of the video isn't valid.")
         out[k] = v

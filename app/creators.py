@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
 import shutil
 import threading
@@ -119,7 +120,7 @@ def _fix(c: dict[str, Any]) -> dict[str, Any]:
         c["channel"] = next((ch[k] for k in PLATFORMS if k in ch), "")
     keys = c.get("campaign_keys")
     keys = (
-        [str(x) for x in keys if re.fullmatch(r"[0-9a-f]{8}", str(x))][:8]
+        list(dict.fromkeys(str(x) for x in keys if re.fullmatch(r"[0-9a-f]{8}", str(x))))[:8]
         if isinstance(keys, list)
         else []
     )
@@ -176,6 +177,16 @@ def _creator_artifact_path(creators_root: Path, cid: str, filename: str) -> Path
     return artifact
 
 
+def _number(value: Any) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as e:
+        raise ValueError("That setting must be a finite number.") from e
+    if isinstance(value, bool) or not math.isfinite(number):
+        raise ValueError("That setting must be a finite number.")
+    return number
+
+
 def _clean(data: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for k in DEFAULTS:
@@ -190,7 +201,7 @@ def _clean(data: Mapping[str, Any]) -> dict[str, Any]:
         v: Any = data[k]
         if k in NUMERIC:
             lo, hi = NUMERIC[k]
-            v = max(lo, min(hi, int(float(v))))
+            v = max(lo, min(hi, int(_number(v))))
         elif k in ("auto_watch", "autopost", "ai_only_on_spike"):
             v = bool(v)
         elif k == "channels":
@@ -202,11 +213,13 @@ def _clean(data: Mapping[str, Any]) -> dict[str, Any]:
         elif k == "accounts":
             v = [str(x) for x in v][:20] if isinstance(v, list) else []
         elif k == "campaign_keys":
-            v = (
-                [str(x) for x in v if re.fullmatch(r"[0-9a-f]{8}", str(x))][:8]
-                if isinstance(v, list)
-                else []
-            )
+            from . import campaigns
+
+            if not isinstance(v, list):
+                raise ValueError("Choose a list of campaigns.")
+            v = list(dict.fromkeys(str(x) for x in v))[:8]
+            if any(campaigns.get_own(key) is None for key in v):
+                raise ValueError("Choose campaigns from your own saved campaigns.")
         elif k == "campaign_use":
             v = str(v).strip()[:8]
         elif k == "hook_text":
@@ -214,7 +227,7 @@ def _clean(data: Mapping[str, Any]) -> dict[str, Any]:
         elif k == "description_text":
             v = clean_description(v)
         elif k == "rate_per_1k":
-            v = max(0.0, min(1000.0, float(v or 0)))
+            v = max(0.0, min(1000.0, _number(v)))
         elif k == "plan":
             v = v if v in ("free", "pro", "max") else "free"
         elif k == "decide_mode":
@@ -408,9 +421,9 @@ def delete(cid: str) -> bool:
     p = _creator_dir(_root(), cid)
     if not p.exists():
         return False
-    shutil.rmtree(str(p), ignore_errors=True)
-    for uid in list(_mem.keys()):
-        if cid in _mem[uid]:
-            del _mem[uid][cid]
-            ctx.bump(uid)
+    shutil.rmtree(str(p))
+    # Creator IDs are per user: deleting 'streamer' must not evict another person's 'streamer'.
+    with _lock:
+        _mem.get(str(ctx.uid()), {}).pop(cid, None)
+    ctx.bump()
     return True

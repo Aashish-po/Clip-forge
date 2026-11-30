@@ -15,9 +15,13 @@ Both are looked up through `ctx.uid()`, never from a request body, so one person
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import secrets
+import shutil
+import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +29,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
@@ -33,7 +38,8 @@ from . import cache, config, creators, ctx, db, jobs, profiles
 
 SOURCE = "Content Rewards"
 SOURCE_KEY = "contentrewards"
-PAGE = "https://contentrewards.com/c/campaigns/"
+# /c/campaigns is the signed-in member list; the public catalogue lives at /c/discover.
+PAGE = "https://contentrewards.com/c/discover"
 DETAIL = "https://contentrewards.com/c/campaigns/{id}"
 KEEP_FOR = 1800  # one request upstream per half hour, for the whole server
 CAMPAIGNS_DOWN = "Couldn't load the campaigns just now. Try again in a few minutes."
@@ -71,6 +77,14 @@ class NotFound(KeyError):
     """There is no campaign with that key (or it is somebody else's)."""
 
 
+class StorageFull(ValueError):
+    """A logo allocation would exceed the person's storage allowance."""
+
+
+# Serialize file/database changes so replacements, deletion and creator links cannot interleave.
+_write_lock = threading.RLock()
+
+
 # ------------------------------------------------------------------ reading the public page
 
 
@@ -93,9 +107,9 @@ def _page(url: str, fixture_name: str) -> str:
     )
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            body = response.read(6_000_000)
-            if not isinstance(body, bytes):
-                raise ValueError("Expected a byte response")
+            body = response.read(6_000_001)
+            if not isinstance(body, bytes) or len(body) > 6_000_000:
+                raise ValueError("Invalid campaign page response")
             return body.decode("utf-8", "replace")
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise Unavailable(CAMPAIGNS_DOWN) from e
@@ -104,7 +118,7 @@ def _page(url: str, fixture_name: str) -> str:
 # The page is a Next.js app: the data sits in `self.__next_f.push([1, "…"])` chunks, where each chunk is a
 # JSON string holding React's payload. Decoding the string literal first turns the escaped quotes back
 # into normal JSON, which is why the marker search below can simply decode an array.
-_PUSH = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', re.S)
+_PUSH = re.compile(r'self\.__next_f\.push\(\s*\[\s*1\s*,\s*("(?:[^"\\]|\\.)*")\s*\]\s*\)', re.S)
 
 
 def _texts(html: str) -> list[str]:
@@ -116,6 +130,8 @@ def _texts(html: str) -> list[str]:
             continue
         if isinstance(piece, str):
             out.append(piece)
+    if len(out) > 1:
+        out.append("".join(out))  # React may split a JSON value across adjacent chunks.
     out.append(html)  # some pages embed the JSON directly
     # …and some escape the whole payload one more time.
     out.extend(text.replace('\\"', '"') for text in tuple(out) if '\\"' in text)
@@ -143,26 +159,44 @@ def _campaign_array(html: str) -> list[Mapping[str, Any]]:
     return []
 
 
-def _detail_data(html: str) -> Mapping[str, Any] | None:
-    """The campaign's own record from its detail page (`campaigns/detail` query in the payload)."""
+def _detail_data(html: str, cid: str | None = None) -> Mapping[str, Any] | None:
+    """Read a campaign detail query independent of JSON key order or whitespace.
+
+    Match the data inside its own query object: a neighboring successful query must never stand in
+    for a missing detail result. Both dehydrated state.data and direct query.data occur in snapshots.
+    """
+    decoder = json.JSONDecoder()
     for text in _texts(html):
-        marker = text.find('"queryKey":["campaigns","detail"')
-        if marker < 0:
-            marker = text.find('"queryKey": ["campaigns", "detail"')
-        if marker < 0:
-            continue
-        data = text.rfind('"data":', 0, marker)
-        if data < 0:
-            continue
-        opening = text.find("{", data)
-        if opening < 0 or opening - data > 20:  # "data":null means the campaign is gone
-            continue
-        try:
-            value, _end = json.JSONDecoder().raw_decode(text, opening)
-        except ValueError:
-            continue
-        if isinstance(value, Mapping) and value.get("id") and value.get("name"):
-            return value
+        offset = 0
+        while offset < len(text):
+            opening = re.search(r"[\[{]", text[offset:])
+            if opening is None:
+                break
+            start = offset + opening.start()
+            try:
+                value, end = decoder.raw_decode(text, start)
+            except (ValueError, RecursionError):
+                offset = start + 1
+                continue
+            offset = end
+            pending = [value]
+            while pending:
+                item = pending.pop()
+                if isinstance(item, Mapping):
+                    query = item.get("queryKey")
+                    if isinstance(query, list) and query[:2] == ["campaigns", "detail"]:
+                        state = item.get("state")
+                        record = state.get("data") if isinstance(state, Mapping) else item.get("data")
+                        if (
+                            isinstance(record, Mapping)
+                            and record.get("id")
+                            and (record.get("name") or record.get("title"))
+                            and (cid is None or str(record["id"]).lower() == cid)
+                        ):
+                            return record
+                    pending.extend(reversed(list(item.values())))
+                elif isinstance(item, list):
+                    pending.extend(reversed(item))
     return None
 
 
@@ -188,12 +222,42 @@ def _multiline(value: Any, limit: int = 5000) -> str:
 def _num(value: Any, default: float = 0.0) -> float:
     if isinstance(value, bool):
         return default
-    if isinstance(value, (int, float)):
-        return float(value)
     try:
-        return float(str(value).replace(",", "").strip())
-    except (TypeError, ValueError):
+        number = float(str(value).replace(",", "").strip())
+    except (TypeError, ValueError, OverflowError):
         return default
+    return number if math.isfinite(number) else default
+
+
+def _input_number(value: Any, label: str, maximum: float) -> float:
+    """Reject invalid user input instead of silently turning it into a valid-looking amount."""
+    number = _num(value, math.nan)
+    if not math.isfinite(number):
+        raise ValueError(f"{label} must be a finite number.")
+    return max(0.0, min(maximum, number))
+
+
+def _url(value: Any) -> str:
+    url = str(value or "").strip()
+    if not url:
+        return ""
+    try:
+        parsed = urlsplit(url)
+        valid = (
+            len(url) <= 500
+            and parsed.scheme.lower() in ("http", "https")
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and not any(ch.isspace() or ord(ch) < 32 or ch == "\\" for ch in url)
+        )
+        # Accessing port validates malformed/non-numeric/out-of-range ports too.
+        parsed.port
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValueError("Give a valid http:// or https:// campaign link without login details.")
+    return url
 
 
 _MONEY = re.compile(r"\d+(?:\.\d+)?")
@@ -201,7 +265,7 @@ _MONEY = re.compile(r"\d+(?:\.\d+)?")
 
 def _money(value: Any) -> float:
     match = _MONEY.search(str(value or "").replace(",", ""))
-    return float(match.group(0)) if match else 0.0
+    return _num(match.group(0)) if match else 0.0
 
 
 def _platforms(names: Any) -> list[str]:
@@ -218,12 +282,13 @@ def _platforms(names: Any) -> list[str]:
 
 def _epoch(value: Any) -> int:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return int(value / 1000) if value > 10**11 else int(value)
+        number = _num(value)
+        return int(number / 1000) if number > 10**11 else int(number)
     try:
         return int(
             datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
         )
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError, OSError):
         return 0
 
 
@@ -307,7 +372,7 @@ def listing() -> list[dict[str, Any]]:
 
 
 def _public_detail(cid: str) -> dict[str, Any]:
-    data = _detail_data(_page(DETAIL.format(id=cid), "campaign.html"))
+    data = _detail_data(_page(DETAIL.format(id=cid), "campaign.html"), cid)
     if data is None or str(data.get("id") or "").lower() != cid:
         raise NotFound(cid)
     configuration = data.get("configuration")
@@ -394,8 +459,8 @@ def _own_row(key: str) -> Any:
 def _row_to_campaign(row: Any) -> dict[str, Any]:
     key = str(row.key)
     logo = f"/api/campaigns/{key}/logo" if str(row.logo or "") else ""
-    rate = round(float(row.rate or 0), 2)
-    budget = round(float(row.budget or 0), 2)
+    rate = round(_num(row.rate), 2)
+    budget = round(_num(row.budget), 2)
     hashtags = [f"#{tag}" for tag in str(row.hashtags or "").split()][:10]
     return {
         "key": key,
@@ -415,14 +480,14 @@ def _row_to_campaign(row: Any) -> dict[str, Any]:
         "platforms": [],
         "verified": False,
         "apply": False,
-        "launched": int(float(row.created_at or 0)),
+        "launched": int(_num(row.created_at)),
         "thumb": logo,
         "logo": logo,
         "url": str(row.url or ""),
         "mine": True,
         "ready": bool(row.ready),
         "hashtags": hashtags,
-        "color": int(row.color or 0),
+        "color": max(0, min(5, int(_num(row.color)))),
         "imported_id": str(row.imported_id or ""),
     }
 
@@ -468,13 +533,13 @@ def _fields(
     values: dict[str, Any] = {}
     if imported is not None:
         values.update(
-            name=str(imported.get("title") or "Campaign")[:120],
-            brand=str(imported.get("brand") or "")[:120],
-            url=str(imported.get("url") or "")[:500],
-            rate=max(0.0, float(imported.get("rate") or 0)),
-            budget=max(0.0, float(imported.get("budget") or 0)),
-            brief=str(imported.get("about") or "")[:5000],
-            imported_id=str(imported.get("id") or "")[:64],
+            name=_text(imported.get("title"), 120) or "Campaign",
+            brand=_text(imported.get("brand"), 120),
+            url=_url(imported.get("url")),
+            rate=max(0.0, min(1_000_000.0, _num(imported.get("rate")))),
+            budget=max(0.0, min(1_000_000_000.0, _num(imported.get("budget")))),
+            brief=_multiline(imported.get("brief") or imported.get("about"), 5000),
+            imported_id=public_key(imported.get("id")),
         )
 
     if "name" in data:
@@ -487,22 +552,21 @@ def _fields(
     if "brand" in data:
         values["brand"] = _text(data.get("brand"), 120)
     if "url" in data:
-        url = str(data.get("url") or "").strip()[:500]
-        if url and not re.match(r"^https?://", url, re.I):
-            raise ValueError("The campaign link must start with http:// or https://.")
-        values["url"] = url
+        values["url"] = _url(data.get("url"))
     if "rate" in data:
-        values["rate"] = max(0.0, min(1_000_000.0, _num(data.get("rate"))))
+        values["rate"] = _input_number(data.get("rate"), "Rate", 1_000_000.0)
     if "budget" in data:
-        values["budget"] = max(0.0, min(1_000_000_000.0, _num(data.get("budget"))))
+        values["budget"] = _input_number(data.get("budget"), "Budget", 1_000_000_000.0)
     if "brief" in data:
         values["brief"] = _multiline(data.get("brief"), 5000)
     if "hashtags" in data:
         values["hashtags"] = _hashtags(data.get("hashtags"))
     if "color" in data:
-        values["color"] = max(0, min(5, int(_num(data.get("color")))))
+        values["color"] = int(_input_number(data.get("color"), "Color", 5.0))
     if "ready" in data:
-        values["ready"] = bool(data.get("ready"))
+        if not isinstance(data["ready"], bool):
+            raise ValueError("Ready must be on or off.")
+        values["ready"] = data["ready"]
     if defaults:
         values.setdefault("brand", "")
         values.setdefault("url", "")
@@ -552,52 +616,59 @@ def own_create(
 
 
 def own_update(key: str, data: Mapping[str, Any]) -> dict[str, Any]:
-    if _own_row(key) is None:
-        raise NotFound(key)
-    values = _fields(data)
-    t = db.campaigns
-    with db.engine.begin() as c:
-        c.execute(
-            t.update()
-            .where(t.c.user_id == ctx.uid(), t.c.key == str(key))
-            .values(**values, updated_at=time.time())
-        )
-    ctx.bump()
-    saved = get_own(key)
-    if saved is None:
-        raise NotFound(key)
-    return saved
+    with _write_lock:
+        if _own_row(key) is None:
+            raise NotFound(key)
+        values = _fields(data)
+        t = db.campaigns
+        with db.engine.begin() as c:
+            c.execute(
+                t.update()
+                .where(t.c.user_id == ctx.uid(), t.c.key == str(key))
+                .values(**values, updated_at=time.time())
+            )
+        ctx.bump()
+        saved = get_own(key)
+        if saved is None:
+            raise NotFound(key)
+        return saved
 
 
 def _campaign_files(key: str) -> list[Path]:
-    folder = Path(config.user_dir(ctx.uid())) / "campaigns"
-    if not OWN_KEY_RE.fullmatch(str(key or "")) or not folder.is_dir():
+    if not OWN_KEY_RE.fullmatch(str(key or "")):
         return []
-    return sorted(folder.glob(f"{key}.*"))
+    folder = _logo_folder(create=False)
+    return [folder / f"{key}.{ext}" for ext in LOGOS if (folder / f"{key}.{ext}").is_file()]
 
 
 def own_delete(key: str) -> bool:
-    if _own_row(key) is None:
-        return False
-    for creator in creators.all_creators():
-        keys = [str(item) for item in creator.get("campaign_keys", [])]
-        if str(key) in keys:
-            updated = [item for item in keys if item != str(key)]
+    with _write_lock:
+        if _own_row(key) is None:
+            return False
+        # Resolve the permitted file paths before removing the record. Never use a broad key.* glob.
+        files = _campaign_files(str(key))
+        for creator in creators.all_creators():
+            keys = [str(item) for item in creator.get("campaign_keys", [])]
             current = str(creator.get("campaign_use") or "")
-            creators.update(
-                str(creator["id"]),
-                {
-                    "campaign_keys": updated,
-                    "campaign_use": "" if current == str(key) else current,
-                },
-            )
-    t = db.campaigns
-    with db.engine.begin() as c:
-        c.execute(t.delete().where(t.c.user_id == ctx.uid(), t.c.key == str(key)))
-    for path in _campaign_files(str(key)):
-        path.unlink(missing_ok=True)
-    ctx.bump()
-    return True
+            if str(key) in keys or current == str(key):
+                creators.update(
+                    str(creator["id"]),
+                    {
+                        "campaign_keys": [item for item in keys if item != str(key)],
+                        "campaign_use": "" if current == str(key) else current,
+                    },
+                )
+        t = db.campaigns
+        with db.engine.begin() as c:
+            c.execute(t.delete().where(t.c.user_id == ctx.uid(), t.c.key == str(key)))
+        # A busy/locked file must not turn a committed deletion into an apparent failure.
+        for path in files:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        ctx.bump()
+        return True
 
 
 # ------------------------------------------------------------------ logo
@@ -616,46 +687,108 @@ def sniff_logo(data: bytes) -> tuple[str, str]:
     raise ValueError("That picture needs to be a JPG, PNG, WEBP or GIF.")
 
 
-def _logo_folder() -> Path:
-    folder = Path(config.user_dir(ctx.uid())) / "campaigns"
-    folder.mkdir(parents=True, exist_ok=True)
+def _logo_folder(create: bool = True) -> Path:
+    root = Path(config.user_dir(ctx.uid())).resolve()
+    folder = root / "campaigns"
+    if folder.is_symlink() or folder.resolve().parent != root:
+        raise ValueError("Invalid campaign logo folder.")
+    if create:
+        folder.mkdir(parents=True, exist_ok=True)
     return folder
 
 
+def _logo_room(size: int, replaced: int) -> None:
+    from . import load, storage
+
+    if load.disk_full():
+        raise StorageFull(storage.full_message())
+    root = Path(config.user_dir(ctx.uid())).resolve()
+    total = 0
+    for parent, dirs, files in os.walk(root, followlinks=False):
+        folder = Path(parent)
+        dirs[:] = [name for name in dirs if not (folder / name).is_symlink()]
+        for name in files:
+            path = folder / name
+            if path.is_symlink():
+                continue
+            try:
+                total += path.stat().st_size
+            except OSError:
+                pass
+    if total - replaced + size > config.MAX_USER_GB * 1e9:
+        raise StorageFull("Your storage is full. Delete some older videos to make room.")
+
+
 def set_logo(key: str, data: bytes) -> dict[str, Any]:
-    if _own_row(key) is None:
-        raise NotFound(key)
-    if not data:
-        raise ValueError("That file is empty.")
-    ext, _mime = sniff_logo(data)
-    folder = _logo_folder()
-    target = folder / f"{key}.{ext}"
-    # Write to the short temporary folder first (the same reason clips are rendered there): a deeply
-    # nested data folder can make Windows refuse a long path during the write.
-    tmp = Path(config.TMP_DIR) / f"logo-{ctx.uid()}-{key}.{ext}"
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, target)
-    finally:
+    with _write_lock:
+        if _own_row(key) is None:
+            raise NotFound(key)
+        if not data:
+            raise ValueError("That file is empty.")
+        if len(data) > config.MAX_LOGO_MB * 1024 * 1024:
+            raise ValueError(f"That picture is too big. The limit is {config.MAX_LOGO_MB} MB.")
+        ext, _mime = sniff_logo(data)
+        folder = _logo_folder()
+        target = folder / f"{key}.{ext}"
+        old_files = _campaign_files(key)
+        if any(path.is_symlink() for path in old_files) or target.is_symlink():
+            raise ValueError("Invalid campaign logo file.")
+        _logo_room(len(data), target.stat().st_size if target.is_file() else 0)
+        temporary: list[Path] = []
+        backup: Path | None = None
+        installed = False
         try:
-            tmp.unlink()
-        except OSError:
-            pass
-    for other in folder.glob(f"{key}.*"):
-        if other.name != target.name:
-            other.unlink(missing_ok=True)
-    t = db.campaigns
-    with db.engine.begin() as c:
-        c.execute(
-            t.update()
-            .where(t.c.user_id == ctx.uid(), t.c.key == str(key))
-            .values(logo=target.name, updated_at=time.time())
-        )
-    ctx.bump()
-    saved = get_own(key)
-    if saved is None:
-        raise NotFound(key)
-    return saved
+            # Start on the configured short path, then stage beside the target: os.replace is only
+            # guaranteed atomic on the same filesystem (the data folder may be on another drive).
+            with tempfile.NamedTemporaryFile(prefix="logo-", suffix=f".{ext}", dir=config.TMP_DIR, delete=False) as handle:
+                tmp = Path(handle.name)
+                temporary.append(tmp)
+                handle.write(data)
+            with tempfile.NamedTemporaryFile(prefix=f".{key}-", suffix=".tmp", dir=folder, delete=False) as handle:
+                staged = Path(handle.name)
+                temporary.append(staged)
+            shutil.copyfile(tmp, staged)
+            if target.exists():
+                with tempfile.NamedTemporaryFile(prefix=f".{key}-", suffix=".bak", dir=folder, delete=False) as handle:
+                    backup = Path(handle.name)
+                    temporary.append(backup)
+                shutil.copyfile(target, backup)
+            os.replace(staged, target)
+            installed = True
+            t = db.campaigns
+            with db.engine.begin() as c:
+                result = c.execute(
+                    t.update()
+                    .where(t.c.user_id == ctx.uid(), t.c.key == str(key))
+                    .values(logo=target.name, updated_at=time.time())
+                )
+                if result.rowcount == 0:
+                    raise NotFound(key)
+        except BaseException:
+            if installed:
+                if backup is not None:
+                    os.replace(backup, target)
+                else:
+                    target.unlink(missing_ok=True)
+            raise
+        finally:
+            for path in temporary:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        # Only discard the old extension after the database points to the installed file.
+        for other in old_files:
+            if other != target:
+                try:
+                    other.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        ctx.bump()
+        saved = get_own(key)
+        if saved is None:
+            raise NotFound(key)
+        return saved
 
 
 def logo_file(key: str) -> tuple[Path, str] | None:
@@ -664,10 +797,10 @@ def logo_file(key: str) -> tuple[Path, str] | None:
     if row is None:
         raise NotFound(key)
     name = str(row.logo or "")
-    if not re.fullmatch(r"[0-9a-f]{8}\.(jpg|png|webp|gif)", name):
+    if name not in {f"{key}.{ext}" for ext in LOGOS}:
         return None
-    path = Path(config.user_dir(ctx.uid())) / "campaigns" / name
-    if not path.is_file():
+    path = _logo_folder(create=False) / name
+    if path.is_symlink() or not path.is_file():
         return None
     return path, LOGOS[path.suffix.lstrip(".")]
 
@@ -677,19 +810,20 @@ def logo_file(key: str) -> tuple[Path, str] | None:
 
 def use(key: str, creator_id: str) -> dict[str, Any]:
     """Attach a campaign to a streamer and make it the one new videos and recordings use."""
-    row = _own_row(key)
-    if row is None:
-        raise NotFound(key)
-    creator = creators.get(creator_id)
-    if not creator:
-        raise NotFound(creator_id)
-    current = [str(k) for k in (creator.get("campaign_keys") or [])][:8]
-    if str(key) not in current:
-        current = (current + [str(key)])[-8:]
-    updated = creators.update(
-        creator_id, {"campaign_keys": current, "campaign_use": str(key)}
-    )
-    return {"campaign": _row_to_campaign(row), "creator": updated}
+    with _write_lock:
+        row = _own_row(key)
+        if row is None:
+            raise NotFound(key)
+        creator = creators.get(creator_id)
+        if not creator:
+            raise NotFound(creator_id)
+        current = list(dict.fromkeys(str(k) for k in (creator.get("campaign_keys") or [])))[:8]
+        if str(key) not in current:
+            current = (current + [str(key)])[-8:]
+        updated = creators.update(
+            creator_id, {"campaign_keys": current, "campaign_use": str(key)}
+        )
+        return {"campaign": _row_to_campaign(row), "creator": updated}
 
 
 def usage(key: str) -> dict[str, Any]:
@@ -779,4 +913,14 @@ def detail_for_user(cid: str) -> dict[str, Any]:
     saved = get_own(str(cid))
     if saved is not None:
         return saved
+    # Own keys are eight hex characters; real public keys are UUIDs. Retain compatibility with
+    # short public snapshot IDs only when they actually occur in the public catalogue, so a
+    # missing/private own key never becomes an upstream error or a different detail record.
+    if OWN_KEY_RE.fullmatch(str(cid)):
+        try:
+            known = any(str(row.get("id")) == str(cid) for row in listing())
+        except Unavailable as e:
+            raise NotFound(cid) from e
+        if not known:
+            raise NotFound(cid)
     return detail(str(cid))
