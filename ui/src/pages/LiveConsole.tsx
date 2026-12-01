@@ -59,7 +59,13 @@ const INITIAL_STATUS: LiveStatus = {
   is_recording: false,
 };
 
-const StatTile = ({ label, value }: { label: string; value: string | number }) => (
+const StatTile = ({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | number;
+}) => (
   <div className="card p-4 flex-1">
     <p className="muted tiny uppercase mb-1">{label}</p>
     <p className="text-xl font-bold">{value}</p>
@@ -137,7 +143,9 @@ interface LiveConsoleProps {
   jid?: string;
 }
 
-export default function LiveConsole({ jid: initialJid }: LiveConsoleProps = {}) {
+export default function LiveConsole({
+  jid: initialJid,
+}: LiveConsoleProps = {}) {
   const activeJid = initialJid || "";
 
   const liveStatus = useLiveStatus(activeJid);
@@ -180,7 +188,10 @@ export default function LiveConsole({ jid: initialJid }: LiveConsoleProps = {}) 
 
   useEffect(() => {
     const handleHotkey = (event: KeyboardEvent) => {
-      if ((event.key === "c" || event.key === "C") && event.target === document.body) {
+      if (
+        (event.key === "c" || event.key === "C") &&
+        event.target === document.body
+      ) {
         const seconds = Number(customClipSec);
         if (!Number.isNaN(seconds) && seconds > 0) {
           void handleClipLast(seconds);
@@ -194,7 +205,6 @@ export default function LiveConsole({ jid: initialJid }: LiveConsoleProps = {}) 
   const canClip = isRecording && !!activeJid && clippingSec === null;
   const canClip30 = canClip && liveStatus.elapsed >= 30;
   const canClip60 = canClip && liveStatus.elapsed >= 60;
-
 
   return (
     <div className="page">
@@ -294,7 +304,7 @@ export default function LiveConsole({ jid: initialJid }: LiveConsoleProps = {}) 
           </select>
         </div>
 
-        <div className="row">
+        <div className="row-between">
           <button
             type="button"
             disabled={!canClip30}
@@ -342,16 +352,30 @@ export default function LiveConsole({ jid: initialJid }: LiveConsoleProps = {}) 
                 {liveStatus.verdicts.slice(0, 5).map((v: VerdictEntry) => {
                   const clipped = v.result.toLowerCase().includes("clipped");
                   const scoreMatch = v.result.match(/score: (\d+)/i);
-                  const score = v.score ?? (scoreMatch ? parseInt(scoreMatch[1]) : "N/A");
-                  const reason = v.reason ?? v.result.replace(/\(score: \d+\)/i, "").trim();
+                  const score =
+                    v.score ?? (scoreMatch ? parseInt(scoreMatch[1]) : "N/A");
+                  const reason =
+                    v.reason ?? v.result.replace(/\(score: \d+\)/i, "").trim();
                   return (
-                    <tr key={v.t} className="border-b border-line-soft last:border-b-0">
-                      <td className="py-2 pr-2">{new Date(v.t * 1000).toLocaleTimeString()}</td>
-                      <td className={`py-2 px-2 font-medium ${clipped ? "text-lime" : "text-red"}`}>{score}</td>
+                    <tr
+                      key={v.t}
+                      className="border-b border-line-soft last:border-b-0"
+                    >
+                      <td className="py-2 pr-2">
+                        {new Date(v.t * 1000).toLocaleTimeString()}
+                      </td>
+                      <td
+                        className={`py-2 px-2 font-medium ${clipped ? "text-lime" : "text-red"}`}
+                      >
+                        {score}
+                      </td>
                       <td className="py-2 px-2">{reason}</td>
                       <td className="py-2 pl-2">
                         {v.clip_id ? (
-                          <a href={`/studio?clipId=${v.clip_id}`} className="text-primary-500 hover:underline">
+                          <a
+                            href={`/studio?clipId=${v.clip_id}`}
+                            className="text-primary-500 hover:underline"
+                          >
                             View Clip
                           </a>
                         ) : (
