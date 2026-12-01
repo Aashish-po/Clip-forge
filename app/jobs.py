@@ -982,32 +982,34 @@ def _run_job(job: dict[str, Any]) -> None:
             done_blocks=0,
         )
     # --- stage idempotency (ADR-3): check if this stage was already completed ---
+    # Only apply cache check when resuming after a restart; fresh runs always start the pipeline
     from . import db as _db
 
-    cache_key = job.get("_stage_cache_key")
-    if not cache_key:
-        # derive from source hash + stage + options hash
-        import hashlib
-        import json
+    if resuming:
+        cache_key = job.get("_stage_cache_key")
+        if not cache_key:
+            # derive from source hash + stage + options hash
+            import hashlib
+            import json
 
-        h = hashlib.sha256(
-            (
-                str(job.get("source")) + job.get("stage", "") + str(job.get("options"))
-            ).encode()
-        ).hexdigest()[:64]
-        cache_key = h
-    # check if stage already done
-    with _db.engine.connect() as conn:
-        row = conn.execute(
-            sa.select(_db.stage_runs.c.completed_at).where(
-                _db.stage_runs.c.job_id == job["id"],
-                _db.stage_runs.c.stage == job.get("stage", ""),
-            )
-        ).fetchone()
-    if row:
-        # already completed - resume from where we left off or mark as done
-        _set(job, status="done", stage="Resumed from cache", progress=1.0)
-        return
+            h = hashlib.sha256(
+                (
+                    str(job.get("source")) + job.get("stage", "") + str(job.get("options"))
+                ).encode()
+            ).hexdigest()[:64]
+            cache_key = h
+        # check if stage already done
+        with _db.engine.connect() as conn:
+            row = conn.execute(
+                sa.select(_db.stage_runs.c.completed_at).where(
+                    _db.stage_runs.c.job_id == job["id"],
+                    _db.stage_runs.c.stage == job.get("stage", ""),
+                )
+            ).fetchone()
+        if row:
+            # already completed - resume from where we left off or mark as done
+            _set(job, status="done", stage="Resumed from cache", progress=1.0)
+            return
     # -------------------------------------------------------------------------
     speech = (
         o.get("lang") if fetch_model.known(o.get("lang")) else fetch_model.DEFAULT

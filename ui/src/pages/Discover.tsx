@@ -14,6 +14,16 @@ import "../styles/discover.css";
 
 const EMPTY_STREAMS: Stream[] = [];
 
+const PLATFORM_NAMES: Record<string, string> = {
+  twitch: "Twitch",
+  youtube: "YouTube",
+  kick: "Kick",
+};
+
+function platformName(platform: string) {
+  return PLATFORM_NAMES[platform] || platform;
+}
+
 interface PlayerSelection {
   key: string;
   name: string;
@@ -252,6 +262,8 @@ export default function Discover() {
     en: "English",
     any: "Any language",
   };
+  // One sentence per platform that did not answer. Streams from the platforms that did are still shown.
+  const quiet = (live.data?.notes || []).join(" ");
 
   return (
     <div className="page discover-page">
@@ -329,12 +341,12 @@ export default function Discover() {
         </form>
       </div>
 
-      {(live.error || famous.error || searchError || notice) && (
+      {(live.error || famous.error || searchError || notice || quiet) && (
         <div
           className={`discover-notice${notice ? " success" : ""}`}
           role="status"
         >
-          {notice || searchError || live.error || famous.error}
+          {notice || searchError || live.error || famous.error || quiet}
           {(live.error || famous.error) && !notice && (
             <button
               type="button"
@@ -403,7 +415,8 @@ export default function Discover() {
                     {selected.title && <p>{selected.title}</p>}
                   </div>
                   <span className="discover-viewers">
-                    {formatViewers(selected.viewers)} watching
+                    {formatViewers(selected.viewers)} watching on{" "}
+                    {platformName(selected.platform)}
                   </span>
                 </div>
               </div>
@@ -430,7 +443,9 @@ export default function Discover() {
                       </span>
                       <span className="discover-rail-copy">
                         <strong>{stream.name}</strong>
-                        <span>{stream.game || stream.platform}</span>
+                        <span>
+                          {stream.game || platformName(stream.platform)}
+                        </span>
                         <small>{formatViewers(stream.viewers)} watching</small>
                       </span>
                     </button>
@@ -458,7 +473,9 @@ export default function Discover() {
             <div className="discover-section-head">
               <div>
                 <h2 id="live-list-title">Live streams</h2>
-                <p>{rows.length} channels streaming now</p>
+                <p>
+                  {rows.length} channels streaming now on Twitch and YouTube
+                </p>
               </div>
             </div>
             {live.loading && !live.data ? (
@@ -637,7 +654,11 @@ function StreamCard({
           </span>
           <span className="discover-card-text">
             <strong>{stream.name}</strong>
-            <span>{stream.game || stream.platform}</span>
+            <span>
+              {stream.game
+                ? `${platformName(stream.platform)} · ${stream.game}`
+                : platformName(stream.platform)}
+            </span>
             <small>{stream.title || "Live now"}</small>
           </span>
         </span>

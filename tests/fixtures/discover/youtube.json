@@ -1,0 +1,93 @@
+{
+  "contents": {
+    "twoColumnSearchResultsRenderer": {
+      "primaryContents": {
+        "sectionListRenderer": {
+          "contents": [
+            {
+              "itemSectionRenderer": {
+                "contents": [
+                  {
+                    "videoRenderer": {
+                      "videoId": "fixtureyt01",
+                      "title": {"runs": [{"text": "A fixture YouTube live stream"}]},
+                      "ownerText": {
+                        "runs": [
+                          {
+                            "text": "Fixture Tube",
+                            "navigationEndpoint": {
+                              "browseEndpoint": {
+                                "browseId": "UCfixturefixturefixtur",
+                                "canonicalBaseUrl": "/@fixturetube"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "badges": [
+                        {"metadataBadgeRenderer": {"style": "BADGE_STYLE_TYPE_LIVE_NOW"}}
+                      ],
+                      "viewCountText": {"runs": [{"text": "2,480"}, {"text": " watching"}]},
+                      "thumbnail": {
+                        "thumbnails": [
+                          {"url": "https://i.ytimg.com/vi/fixtureyt01/hqdefault.jpg", "width": 480, "height": 360}
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "videoRenderer": {
+                      "videoId": "fixtureyt02",
+                      "title": {"simpleText": "A fixture recording, not live"},
+                      "ownerText": {
+                        "runs": [
+                          {
+                            "text": "Fixture Replay",
+                            "navigationEndpoint": {
+                              "browseEndpoint": {"canonicalBaseUrl": "/@fixturereplay"}
+                            }
+                          }
+                        ]
+                      },
+                      "viewCountText": {"simpleText": "12,000 views"},
+                      "thumbnail": {
+                        "thumbnails": [
+                          {"url": "https://i.ytimg.com/vi/fixtureyt02/hqdefault.jpg", "width": 480, "height": 360}
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "videoRenderer": {
+                      "videoId": "fixtureyt03",
+                      "title": {"runs": [{"text": "A second fixture live stream"}]},
+                      "longBylineText": {
+                        "runs": [
+                          {
+                            "text": "Fixture Channel Two",
+                            "navigationEndpoint": {
+                              "browseEndpoint": {"canonicalBaseUrl": "/@fixturetwo"}
+                            }
+                          }
+                        ]
+                      },
+                      "thumbnailOverlays": [
+                        {"thumbnailOverlayTimeStatusRenderer": {"style": "LIVE"}}
+                      ],
+                      "shortViewCountText": {"runs": [{"text": "1.2K"}, {"text": " watching"}]},
+                      "thumbnail": {
+                        "thumbnails": [
+                          {"url": "https://i.ytimg.com/vi/fixtureyt03/hqdefault.jpg", "width": 480, "height": 360}
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

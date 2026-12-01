@@ -348,13 +348,13 @@ def run() -> None:
         )
 
     cache.forget("test:single-flight")
-    calls = 0
+    single_flight_calls = 0
     calls_lock = threading.Lock()
 
     def make_value() -> str:
-        nonlocal calls
+        nonlocal single_flight_calls
         with calls_lock:
-            calls += 1
+            single_flight_calls += 1
         time.sleep(0.05)
         return "shared result"
 
@@ -366,7 +366,7 @@ def run() -> None:
         )
     check(
         "cold shared cache fetches once for concurrent callers",
-        (calls, set(values)),
+        (single_flight_calls, set(values)),
         (1, {"shared result"}),
     )
 
@@ -465,6 +465,197 @@ def run() -> None:
         404,
     )
     config.DISCOVER = True
+
+    # ---- YouTube live streams join the Twitch list
+
+    cache.forget()
+    both = client.get("/api/discover/live?lang=en&kind=gaming")
+    check("live list loads with both platforms", both.status_code, 200)
+    if both.status_code == 200:
+        streams = both.json()["streams"]
+        platforms = {row["platform"] for row in streams}
+        check(
+            "Twitch and YouTube streams are both listed",
+            platforms,
+            lambda got: {"twitch", "youtube"} <= got,
+        )
+        yt = next(row for row in streams if row["platform"] == "youtube")
+        check(
+            "YouTube row carries its video id, channel and viewers",
+            (yt["key"], yt["channels"]["youtube"], yt["viewers"]),
+            ("youtube:fixtureyt01", "https://www.youtube.com/@fixturetube", 2480),
+        )
+        check(
+            "YouTube thumbnails go through the image proxy",
+            yt["thumb"].startswith("/api/discover/img?u=https%3A%2F%2Fi.ytimg.com%2F"),
+        )
+        check(
+            "YouTube streams play without a click-through",
+            yt["gated"],
+            False,
+        )
+        check(
+            "compact viewer counts are read",
+            next(
+                row["viewers"] for row in streams if row["key"] == "youtube:fixtureyt03"
+            ),
+            1200,
+        )
+        check(
+            "recordings without a live badge are left out",
+            all(row["key"] != "youtube:fixtureyt02" for row in streams),
+        )
+        check("every platform answered, so there are no notes", both.json()["notes"], [])
+
+    # ---- a rejected Twitch cursor must not empty the page
+
+    original_post = discover._post_json
+    calls: list[Any] = []
+
+    def one_good_page(query: str, variables: dict[str, Any]) -> Any:
+        calls.append(variables.get("a"))
+        if variables.get("a"):
+            # What Twitch actually answers for a cursor it will not serve: HTTP 200 with an error body.
+            return {
+                "errors": [{"message": "failed integrity check", "path": ["streams"]}],
+                "data": {"streams": None},
+            }
+        return original_post(query, variables)
+
+    try:
+        cache.forget()
+        discover._post_json = one_good_page
+        partial = client.get("/api/discover/live?lang=en&kind=gaming")
+        check(
+            "a rejected second page keeps the first page of streams",
+            partial.status_code == 200
+            and any(
+                row["platform"] == "twitch" for row in partial.json()["streams"]
+            ),
+        )
+        check("the second page was actually attempted", any(calls), True)
+    finally:
+        discover._post_json = original_post
+        cache.forget()
+
+    # ---- one platform down still leaves the other on the page
+
+    original_youtube = discover._youtube_rows
+    try:
+        cache.forget()
+        discover._youtube_rows = lambda *_args: (_ for _ in ()).throw(
+            discover.Unavailable(discover.YOUTUBE_DOWN)
+        )
+        half = client.get("/api/discover/live?lang=en&kind=gaming")
+        check(
+            "Twitch streams survive a quiet YouTube",
+            half.status_code == 200
+            and bool(half.json()["streams"])
+            and half.json()["notes"] == [discover.YOUTUBE_DOWN],
+        )
+    finally:
+        discover._youtube_rows = original_youtube
+        cache.forget()
+
+    original_twitch = discover._twitch_rows
+    try:
+        cache.forget()
+        discover._twitch_rows = lambda *_args: (_ for _ in ()).throw(
+            discover.Unavailable(discover.TWITCH_DOWN)
+        )
+        half = client.get("/api/discover/live?lang=en&kind=gaming")
+        check(
+            "YouTube streams survive a quiet Twitch",
+            half.status_code == 200
+            and all(
+                row["platform"] == "youtube" for row in half.json()["streams"]
+            )
+            and half.json()["notes"] == [discover.TWITCH_DOWN],
+        )
+
+        discover._youtube_rows = lambda *_args: (_ for _ in ()).throw(
+            discover.Unavailable(discover.YOUTUBE_DOWN)
+        )
+        cache.forget()
+        none = client.get("/api/discover/live?lang=en&kind=gaming")
+        check(
+            "both platforms down is a safe 503",
+            (none.status_code, none.json().get("detail")),
+            (503, discover.BOTH_DOWN),
+        )
+    finally:
+        discover._twitch_rows = original_twitch
+        discover._youtube_rows = original_youtube
+        cache.forget()
+
+    # ---- untrusted rows from YouTube cannot redirect the page
+
+    check(
+        "a row without a resolvable channel is dropped",
+        discover._youtube_row(
+            {
+                "videoId": "fixtureyt04",
+                "title": {"runs": [{"text": "No owner"}]},
+                "badges": [
+                    {"metadataBadgeRenderer": {"style": "BADGE_STYLE_TYPE_LIVE_NOW"}}
+                ],
+            },
+            "en",
+        ),
+        None,
+    )
+    check(
+        "an off-site channel link is refused",
+        discover._youtube_channel(
+            {
+                "ownerText": {
+                    "runs": [
+                        {
+                            "text": "Evil",
+                            "navigationEndpoint": {
+                                "browseEndpoint": {
+                                    "canonicalBaseUrl": "https://evil.example/@evil"
+                                }
+                            },
+                        }
+                    ]
+                }
+            }
+        ),
+        "",
+    )
+    check(
+        "a malformed video id is refused",
+        discover._youtube_row(
+            {
+                "videoId": "../../etc/passwd",
+                "title": {"runs": [{"text": "Bad id"}]},
+                "ownerText": {
+                    "runs": [
+                        {
+                            "text": "Someone",
+                            "navigationEndpoint": {
+                                "browseEndpoint": {"canonicalBaseUrl": "/@someone"}
+                            },
+                        }
+                    ]
+                },
+                "badges": [
+                    {"metadataBadgeRenderer": {"style": "BADGE_STYLE_TYPE_LIVE_NOW"}}
+                ],
+            },
+            "en",
+        ),
+        None,
+    )
+    check(
+        "YouTube search results join channel search",
+        any(
+            row["platform"] == "youtube"
+            for row in discover.search("fixture")["streams"]
+            if "platform" in row
+        ),
+    )
 
 
 try:

@@ -29,6 +29,8 @@ export interface FamousStreamer {
 export interface LiveResponse {
   streams: Stream[];
   langs: Record<string, string>;
+  /** One sentence per platform that is not answering. Empty when every platform replied. */
+  notes?: string[];
 }
 
 export interface FamousResponse {

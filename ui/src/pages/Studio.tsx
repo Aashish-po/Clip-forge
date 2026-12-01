@@ -1,7 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "../lib/api";
 import { Button } from "../components/Button";
 import { PageHeader } from "../components/ui";
+import { ClipPreview, StylePanel } from "../components/StylePanel";
+import { lookOf, type ClipLook } from "../lib/look";
 
 interface ClipItem {
   id: string;
@@ -10,6 +13,12 @@ interface ClipItem {
   start?: number;
   end?: number;
   status?: string;
+  style?: string;
+  layout?: string;
+  captions?: boolean;
+  cover?: string;
+  file?: string;
+  version?: number;
 }
 
 interface TranscriptWord {
@@ -32,6 +41,13 @@ interface JobDetail {
   transcript?: TranscriptLine[];
 }
 
+interface StatusLooks {
+  styles?: Record<string, string>;
+  layouts?: Record<string, string>;
+}
+
+const DEFAULT_LOOK: ClipLook = lookOf(null);
+
 function formatTimestamp(sec?: number): string {
   if (typeof sec !== "number" || Number.isNaN(sec) || sec < 0) return "0:00";
   const total = Math.floor(sec);
@@ -41,6 +57,7 @@ function formatTimestamp(sec?: number): string {
 }
 
 export default function Studio() {
+  const [searchParams] = useSearchParams();
   const [recentJobs, setRecentJobs] = useState<JobDetail[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState<string>("");
@@ -49,9 +66,15 @@ export default function Studio() {
   const [error, setError] = useState<string>("");
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9" | "4:5">("9:16");
   const [autoReframe, setAutoReframe] = useState<boolean>(true);
-  const [captionStyle, setCaptionStyle] = useState<string>("default");
   const [brandName, setBrandName] = useState<string>("");
   const [statusNote, setStatusNote] = useState<string>("");
+
+  // The look of the clip being edited, and the clip it belongs to
+  const [looks, setLooks] = useState<StatusLooks>({});
+  const [selectedClipId, setSelectedClipId] = useState<string>("");
+  const [look, setLook] = useState<ClipLook>({ ...DEFAULT_LOOK });
+  const [saved, setSaved] = useState<ClipLook>({ ...DEFAULT_LOOK });
+  const [applying, setApplying] = useState(false);
 
   // Timeline & Player State
   const [currentTime, setCurrentTime] = useState<number>(0);
@@ -60,26 +83,20 @@ export default function Studio() {
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [highlightedWordIndex, setHighlightedWordIndex] = useState<number | null>(null);
 
+  // Which styles and layouts the server can render
   useEffect(() => {
-    async function fetchJobs() {
+    void (async () => {
       try {
-        const jobs = await apiFetch<JobDetail[]>("/api/jobs");
-        if (Array.isArray(jobs)) {
-          setRecentJobs(jobs);
-          if (jobs.length > 0 && !selectedJobId) {
-            setSelectedJobId(jobs[0].id);
-            void loadJob(jobs[0].id);
-          }
-        }
+        const status = await apiFetch<StatusLooks>("/api/status");
+        setLooks({ styles: status.styles, layouts: status.layouts });
       } catch {
-        // Ignore job list load errors
+        // the panel falls back to the styles it knows
       }
-    }
-    void fetchJobs();
+    })();
   }, []);
 
-  const loadJob = async (id: string) => {
-    if (!id) return;
+  const loadJob = useCallback(async (id: string) => {
+    if (!id) return null;
     setLoading(true);
     setError("");
     setStatusNote("");
@@ -91,6 +108,11 @@ export default function Studio() {
       setSelectedJobId(data.id || id);
       setClipStart(0);
       setClipEnd(data.duration || 60);
+      // open on the first clip, so the Style panel has something to change
+      const first = (data.clips || [])[0] || null;
+      setSelectedClipId(first?.id || "");
+      setLook(lookOf(first));
+      setSaved(lookOf(first));
       return data;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to load job";
@@ -99,7 +121,28 @@ export default function Studio() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  // The first job to open: the one the Library asked for, else the newest.
+  const askedJob = searchParams.get("job");
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const jobs = await apiFetch<JobDetail[]>("/api/jobs");
+        if (!active || !Array.isArray(jobs)) return;
+        setRecentJobs(jobs);
+        const wanted =
+          askedJob && jobs.some((j) => j.id === askedJob) ? askedJob : jobs[0]?.id;
+        if (wanted) void loadJob(wanted);
+      } catch {
+        // Ignore job list load errors
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [askedJob, loadJob]);
 
   const handleSelectJob = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
@@ -107,19 +150,88 @@ export default function Studio() {
     void loadJob(val);
   };
 
-  const handleSave = () => {
-    setStatusNote(`Saved changes for clip/job ${selectedJobId}.`);
+  const clips = job?.clips ?? [];
+  const clip = clips.find((c) => c.id === selectedClipId) ?? null;
+
+  /** Picking a clip loads its own look into the panel. */
+  const selectClip = (picked: ClipItem) => {
+    setSelectedClipId(picked.id);
+    setLook(lookOf(picked));
+    setSaved(lookOf(picked));
+    setClipStart(picked.start || 0);
+    setClipEnd(picked.end || 60);
+    setStatusNote("");
   };
 
-  const handleExportClip = () => {
+  /** Has anything about the look changed since the clip was last made? */
+  const lookChanged =
+    !!clip &&
+    (look.style !== saved.style ||
+      look.layout !== saved.layout ||
+      look.hook !== saved.hook ||
+      look.captions !== saved.captions);
+
+  const trimChanged =
+    !!clip &&
+    (Math.abs(clipStart - (clip.start ?? 0)) > 0.05 ||
+      Math.abs(clipEnd - (clip.end ?? 0)) > 0.05);
+
+  /** Send the new look to the server, which makes the clip again. */
+  const applyLook = async () => {
+    if (!clip || !job) {
+      setStatusNote("Pick a clip first.");
+      return;
+    }
+    setApplying(true);
+    setError("");
+    try {
+      const body: Record<string, unknown> = {
+        style: look.style,
+        layout: look.layout,
+        captions: look.captions,
+        hook: look.hook,
+      };
+      if (trimChanged) {
+        body.start = Number(clipStart.toFixed(2));
+        body.end = Number(clipEnd.toFixed(2));
+      }
+      const updated = await apiFetch<JobDetail>(
+        `/api/jobs/${encodeURIComponent(job.id)}/clips/${encodeURIComponent(clip.id)}`,
+        { method: "PATCH", body: JSON.stringify(body) },
+      );
+      setJob(updated);
+      const fresh =
+        (updated.clips || []).find((c) => c.id === clip.id) ?? null;
+      setSaved(lookOf(fresh));
+      setStatusNote("Making this clip again with the new look.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not change the look.");
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const handleSave = () => {
+    if (lookChanged || trimChanged) {
+      void applyLook();
+      return;
+    }
     setStatusNote(
-      selectedJobId
-        ? `Queued clip export for ${selectedJobId} (${aspectRatio}, ${captionStyle} captions).`
-        : `Select a job first.`,
+      clip ? "Nothing to change: this clip already looks like this." : "Pick a clip first.",
     );
   };
 
-  const clips = job?.clips ?? [];
+  const handleExportClip = () => {
+    if (!job || !clip) {
+      setStatusNote("Select a job first.");
+      return;
+    }
+    if (clip.status !== "done" || !clip.file) {
+      setStatusNote("This clip is still being made.");
+      return;
+    }
+    window.location.href = `/media/${encodeURIComponent(job.id)}/${encodeURIComponent(clip.file)}?download=1`;
+  };
 
   const filteredJobs = recentJobs.filter(
     (j) =>
@@ -230,21 +342,32 @@ export default function Studio() {
             {clips.length === 0 ? (
               <p className="text-xs text-fg-muted">No clips detected.</p>
             ) : (
-              clips.map((c) => (
-                <div
-                  key={c.id}
-                  className="p-3 rounded bg-surface-2 border border-line text-xs flex justify-between items-center"
-                >
-                  <div>
-                    <p className="font-medium text-fg truncate">{c.title || c.hook || c.id}</p>
-                    <p className="text-fg-muted mt-0.5">{formatTimestamp(c.start)} – {formatTimestamp(c.end)}</p>
+              clips.map((c) => {
+                const on = c.id === selectedClipId;
+                return (
+                  <div
+                    key={c.id}
+                    className={`p-3 rounded bg-surface-2 border text-xs flex justify-between items-center transition-colors ${
+                      on ? "border-primary-500" : "border-line"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-fg truncate">{c.title || c.hook || c.id}</p>
+                      <p className="text-fg-muted mt-0.5">
+                        {formatTimestamp(c.start)} – {formatTimestamp(c.end)}
+                        {c.status && c.status !== "done" ? ` · ${c.status}` : ""}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={on ? "primary" : "secondary"}
+                      onClick={() => selectClip(c)}
+                    >
+                      {on ? "Editing" : "Edit"}
+                    </Button>
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => {
-                    setClipStart(c.start || 0);
-                    setClipEnd(c.end || 60);
-                  }}>Load</Button>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -307,12 +430,57 @@ export default function Studio() {
 
         {/* Right Pane: Preview & Settings (4 cols) */}
         <div className="lg:col-span-4 flex flex-col h-full bg-surface-1 overflow-y-auto p-4 space-y-6">
-          {/* Video Preview Frame */}
+          {/* The clip as it will look, drawn with the same geometry the server renders with */}
           <div>
-            <span className="font-semibold text-sm block mb-2">Preview ({aspectRatio})</span>
-            <div className="w-full h-48 bg-surface-3 rounded flex items-center justify-center text-xs text-fg-muted border border-line">
-              {selectedJobId ? `Previewing Job: ${selectedJobId}` : "No video loaded"}
+            <div className="mb-2 flex items-baseline justify-between gap-2">
+              <span className="font-semibold text-sm">Preview (9:16)</span>
+              {clip && (
+                <span className="truncate text-xs text-fg-muted">
+                  {clip.title || clip.hook || clip.id}
+                </span>
+              )}
             </div>
+            <ClipPreview
+              look={look}
+              cover={
+                job && clip?.cover
+                  ? `/media/${encodeURIComponent(job.id)}/${encodeURIComponent(clip.cover)}?v=${clip.version ?? 0}`
+                  : undefined
+              }
+              words={clip?.title || clip?.hook || ""}
+            />
+            {(lookChanged || trimChanged) && (
+              <p className="mt-2 text-center text-xs text-fg-muted">
+                Not made yet. Press Update video to make the clip again.
+              </p>
+            )}
+          </div>
+
+          {/* Style: captions, layout and the big text. The clip is made again when it changes. */}
+          <StylePanel
+            look={look}
+            styles={looks.styles || {}}
+            layouts={looks.layouts || {}}
+            disabled={!clip || applying}
+            onChange={(changes) => setLook((prev) => ({ ...prev, ...changes }))}
+          />
+
+          {!clip && (
+            <p className="text-xs text-fg-muted">
+              Pick a clip on the left to change how it looks.
+            </p>
+          )}
+
+          <div>
+            <Button
+              variant="primary"
+              className="w-full"
+              disabled={!clip || applying || (!lookChanged && !trimChanged)}
+              loading={applying}
+              onClick={() => void applyLook()}
+            >
+              Update video
+            </Button>
           </div>
 
           {/* Aspect Ratio Options */}
@@ -332,31 +500,6 @@ export default function Studio() {
                 >
                   {ratio}
                 </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Caption Style Picker */}
-          <div>
-            <label className="text-xs font-semibold text-fg-muted block mb-2 uppercase">Caption Style</label>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { id: "default", name: "Classic", preview: "Yellow Bold" },
-                { id: "boxed", name: "Boxed", preview: "Black BG" },
-                { id: "minimal", name: "Minimal", preview: "Clean Sub" },
-              ].map((style) => (
-                <div
-                  key={style.id}
-                  onClick={() => setCaptionStyle(style.id)}
-                  className={`p-2 rounded border cursor-pointer text-center text-xs ${
-                    captionStyle === style.id
-                      ? "border-primary-500 bg-surface-2"
-                      : "border-line bg-surface-3"
-                  }`}
-                >
-                  <p className="font-semibold">{style.name}</p>
-                  <p className="text-[10px] text-fg-muted mt-1">{style.preview}</p>
-                </div>
               ))}
             </div>
           </div>
@@ -395,11 +538,20 @@ export default function Studio() {
       <div className="p-4 border-t border-line bg-surface-1 flex items-center justify-between shrink-0">
         <span className={`text-xs ${error ? "text-red" : "text-fg-muted"}`}>{error || statusNote}</span>
         <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={handleSave}>
-            Save Draft
+          <Button
+            variant="secondary"
+            onClick={handleSave}
+            disabled={applying}
+            loading={applying}
+          >
+            Save changes
           </Button>
-          <Button variant="primary" onClick={handleExportClip}>
-            Export Clip
+          <Button
+            variant="primary"
+            onClick={handleExportClip}
+            disabled={!clip || clip.status !== "done"}
+          >
+            Download clip
           </Button>
         </div>
       </div>

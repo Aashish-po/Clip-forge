@@ -1232,6 +1232,37 @@ def get_job(jid: str) -> Any:
     return jobs.public(_job_or_404(jid))
 
 
+def _clip_or_404(job: Any, cid: str) -> Any:
+    clip = next((c for c in job["clips"] if c.get("id") == cid), None)
+    if not clip:
+        raise HTTPException(404, "No such clip")
+    return clip
+
+
+# The look of one clip: its style, layout, captions, big text and trim. Sent by the editor.
+# Changing only the post text saves on its own; changing the look makes the clip again.
+_LOOK_KEYS = ("style", "layout", "captions", "hook", "start", "end")
+_TEXT_KEYS = ("title", "description", "hashtags")
+
+
+@fastapi_app.patch("/api/jobs/{jid}/clips/{cid}")
+def patch_clip(jid: str, cid: str, body: dict[str, Any]) -> Any:
+    job = _job_or_404(jid)
+    _clip_or_404(job, cid)
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Send the changes as a group of settings.")
+    look = {k: body[k] for k in _LOOK_KEYS if k in body}
+    text = {k: body[k] for k in _TEXT_KEYS if k in body}
+    try:
+        if text:
+            jobs.save_post_text(job, _clip_or_404(job, cid), text)
+        if look:
+            jobs.request_render(job["id"], cid, look)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return jobs.public(_job_or_404(jid))
+
+
 @fastapi_app.get("/api/jobs/{jid}/stages")
 def get_job_stages(jid: str) -> dict[str, Any]:
     job = _job_or_404(jid)
@@ -2106,9 +2137,18 @@ def serve_media(job_id: str, filename: str, download: str = "") -> FileResponse:
     if not _SAFE_FILENAME_RE.fullmatch(filename) or filename in (".", ".."):
         raise HTTPException(400, "Invalid filename")
     job = _job_or_404(job_id)
-    clip = next((c for c in job["clips"] if c.get("file") == filename), None)
+    # the clip's video, or the still picture taken from it (used by the editor's preview)
+    clip = next(
+        (
+            c
+            for c in job["clips"]
+            if c.get("file") == filename or c.get("cover") == filename
+        ),
+        None,
+    )
     if not clip:
         raise HTTPException(404, "No such clip")
+    is_cover = clip.get("cover") == filename and clip.get("file") != filename
     base_dir = Path(job["dir"]).resolve()
     clips_dir = (base_dir / "clips").resolve()
     candidates = [
@@ -2126,6 +2166,8 @@ def serve_media(job_id: str, filename: str, download: str = "") -> FileResponse:
     )
     if not resolved:
         raise HTTPException(404, "File not found")
+    if is_cover:
+        return FileResponse(resolved, media_type="image/jpeg")
     if download:
         title = clip.get("title") or clip.get("id") or filename
         ext = resolved.suffix or ".mp4"

@@ -4,8 +4,12 @@ Two jobs:
 
 * `image()` backs ``/api/discover/img``. The page's Content-Security-Policy only allows images from this
   server, so thumbnails and logos are fetched here from a short list of trusted image hosts. The person's
-  address is never handed to Twitch, Kick or Content Rewards.
+  address is never handed to Twitch, YouTube, Kick or Content Rewards.
 * `top_live()`, `famous()` and `search()` return what the Live now page shows.
+
+Live streams come from Twitch's public browse list and YouTube's public live search. Each platform is
+fetched on its own and may fail on its own: one platform being down leaves the other's streams on the page,
+and `notes` carries a sentence for each one that is quiet. Only an empty page raises `Unavailable`.
 
 Everything that is the same for every viewer is cached for the whole server through `app/cache.py`, so the
 upstreams see one request per cache period, not one per page view. The message on `Unavailable` is written
@@ -23,7 +27,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any, cast
@@ -59,9 +63,21 @@ query($l:String!){user(login:$l){login displayName profileImageURL(width:70) fol
   contentClassificationLabels{id}}}}
 """.strip()
 
+YOUTUBE_API = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false"
+# The public web client the browser itself identifies as. No key and no account are involved.
+YOUTUBE_CLIENT = {"clientName": "WEB", "clientVersion": "2.20240101.00.00"}
+# YouTube's own "Live" search filter, the one the Filters menu sets. Without it the results are recordings.
+YOUTUBE_LIVE_FILTER = "EgJAAQ%3D%3D"
+YOUTUBE_DOWN = "YouTube isn't answering right now. Try again in a minute."
+# What to ask YouTube for. It has no "browse everything live" list, so each tab searches with the live
+# filter and keeps only rows YouTube marks LIVE NOW.
+YOUTUBE_TERMS = {"gaming": "gaming", "all": "live now"}
+BOTH_DOWN = "Twitch and YouTube aren't answering right now. Try again in a minute."
+
 IMAGE_WIDTHS = (160, 320, 640, 1280)
 IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")
-IMG_HOSTS = profiles.PIC_HOSTS + ("crusercontent.com",)
+# i.ytimg.com carries YouTube video thumbnails; yt3 hosts are already in profiles.PIC_HOSTS for avatars.
+IMG_HOSTS = profiles.PIC_HOSTS + ("crusercontent.com", "i.ytimg.com")
 MAX_IMAGE = profiles.MAX_PIC  # 600 KB: the same ceiling profiles.py uses for avatars
 LRU_SIZE = 600  # a campaigns page asks for 30-200 pictures at once
 
@@ -72,6 +88,9 @@ MAX_ROWS = 24
 MAX_FAMOUS = 20
 MAX_LIVE = 4
 SEARCH_ROWS = 12
+MAX_YOUTUBE = 12  # how many YouTube rows may join a page of Twitch rows
+# A YouTube thumbnail bigger than the proxy's 600 KB ceiling is refused, so ask for the medium size.
+YOUTUBE_THUMB = "https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
 
 # Twitch's language codes; a language it does not list falls back to English so the page always fills.
 LANG_LABELS: dict[str, str] = {
@@ -284,7 +303,7 @@ def _fetch_image(url: str) -> tuple[bytes, str]:
 # ------------------------------------------------------------------ twitch
 
 
-def _fixture_text(name: str) -> str | None:
+def _fixture_text(name: str, down: str = TWITCH_DOWN) -> str | None:
     """When CLIPGRID_FIXTURES is set, read the upstream from that folder instead of the internet.
 
     Used by the test suite and by an offline demo. A missing file is a failed upstream, not a network call,
@@ -297,7 +316,7 @@ def _fixture_text(name: str) -> str | None:
     try:
         return path.read_text(encoding="utf-8")
     except OSError as e:
-        raise Unavailable(TWITCH_DOWN) from e
+        raise Unavailable(down) from e
 
 
 def _post_json(query: str, variables: dict[str, Any]) -> Mapping[str, Any]:
@@ -325,18 +344,29 @@ def _post_json(query: str, variables: dict[str, Any]) -> Mapping[str, Any]:
 def _page(
     options: dict[str, Any], cursor: str | None
 ) -> tuple[list[Mapping[str, Any]], str]:
+    """One page of Twitch's browse list.
+
+    Twitch answers 200 with an `errors` array for a request it will not serve, so the body is what decides,
+    not the status code. A page that carries rows is used even when an error sits beside it: a partial
+    answer is better than an empty page, and `_stream_row` judges every row on its own anyway.
+    """
     payload = _post_json(STREAM_QUERY, {"o": options, "a": cursor})
     data = payload.get("data")
     streams = (data if isinstance(data, Mapping) else {}).get("streams")
     edges = (streams if isinstance(streams, Mapping) else {}).get("edges")
-    if payload.get("errors") or not isinstance(edges, list):
+    nodes = (
+        [
+            edge["node"]
+            for edge in edges
+            if isinstance(edge, Mapping) and isinstance(edge.get("node"), Mapping)
+        ]
+        if isinstance(edges, list)
+        else []
+    )
+    if not nodes:
+        # No usable rows: an `errors` body, a null `streams`, or genuinely nobody live.
         raise Unavailable(TWITCH_DOWN)
-    nodes = [
-        edge["node"]
-        for edge in edges
-        if isinstance(edge, Mapping) and isinstance(edge.get("node"), Mapping)
-    ]
-    last = edges[-1] if edges else None
+    last = edges[-1] if isinstance(edges, list) and edges else None
     next_cursor = str(last.get("cursor") or "") if isinstance(last, Mapping) else ""
     return nodes, next_cursor
 
@@ -427,7 +457,13 @@ def _twitch_rows(lang: str, gaming: bool) -> list[dict[str, Any]]:
     if gaming and cursor:
         # One extra page, purely to refill the list after non-game categories are removed. Paging never
         # filters by category: every row is judged by its own `game` below.
-        more, _ = _page(options, cursor)
+        #
+        # Twitch rejects some cursors outright (it answers 200 with "failed integrity check"). That must
+        # not throw away the first page, which is the page people actually see.
+        try:
+            more, _ = _page(options, cursor)
+        except Unavailable:
+            more = []
         nodes += more
     seen: set[str] = set()
     kept: list[dict[str, Any]] = []
@@ -471,6 +507,204 @@ def _entry_channels(entry: Mapping[str, Any]) -> list[tuple[str, str]]:
             if re.fullmatch(r"/[a-zA-Z0-9_-]{2,40}", path):
                 out.append((platform, "https://kick.com" + path.lower()))
     return out
+
+
+# ------------------------------------------------------------------ youtube
+
+
+def _youtube_search(term: str, lang: str) -> Mapping[str, Any]:
+    """Ask YouTube's own web search for channels that are live right now.
+
+    This is the public endpoint the youtube.com search page itself calls, with the same "Live" filter the
+    Filters menu sets. No API key, no account and no quota are involved, so Live now works out of the box.
+    """
+    fixture = _fixture_text("youtube.json", YOUTUBE_DOWN)
+    if fixture is not None:
+        try:
+            payload = json.loads(fixture)
+        except ValueError as e:
+            raise Unavailable(YOUTUBE_DOWN) from e
+        return cast("Mapping[str, Any]", payload) if isinstance(payload, Mapping) else {}
+
+    body = {
+        "context": {
+            "client": {
+                **YOUTUBE_CLIENT,
+                # YouTube reads the interface language, not a stream-language filter. Rows are checked
+                # against the chosen language again below.
+                "hl": "en" if lang == "any" else lang,
+                "gl": "US",
+            }
+        },
+        "query": term,
+        "params": YOUTUBE_LIVE_FILTER,
+    }
+    try:
+        resp = httpx.post(
+            YOUTUBE_API,
+            json=body,
+            headers={**profiles.UA, "Content-Type": "application/json"},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise Unavailable(YOUTUBE_DOWN) from e
+    return cast("Mapping[str, Any]", payload) if isinstance(payload, Mapping) else {}
+
+
+def _renderers(node: Any, out: list[Mapping[str, Any]], depth: int = 0) -> None:
+    """Collect every videoRenderer in a YouTube search response.
+
+    YouTube nests results differently depending on what it decides to show, so the shape is walked rather
+    than assumed. Depth and count are bounded: the response is untrusted input.
+    """
+    if depth > 24 or len(out) >= 120:
+        return
+    if isinstance(node, Mapping):
+        found = node.get("videoRenderer")
+        if isinstance(found, Mapping):
+            out.append(found)
+        for value in node.values():
+            _renderers(value, out, depth + 1)
+    elif isinstance(node, list):
+        for value in node:
+            _renderers(value, out, depth + 1)
+
+
+def _runs(value: Any) -> str:
+    """Flatten YouTube's {"runs": [{"text": ...}]} and {"simpleText": ...} shapes into plain text."""
+    if not isinstance(value, Mapping):
+        return ""
+    simple = value.get("simpleText")
+    if isinstance(simple, str):
+        return " ".join(simple.split())
+    runs = value.get("runs")
+    if not isinstance(runs, list):
+        return ""
+    parts = [
+        str(run.get("text") or "")
+        for run in runs
+        if isinstance(run, Mapping) and isinstance(run.get("text"), str)
+    ]
+    return " ".join("".join(parts).split())
+
+
+def _is_live_badge(renderer: Mapping[str, Any]) -> bool:
+    """True only when YouTube itself marks the row LIVE NOW. A title saying "LIVE" is not evidence."""
+    badges = renderer.get("badges")
+    for badge in badges if isinstance(badges, list) else []:
+        meta = badge.get("metadataBadgeRenderer") if isinstance(badge, Mapping) else None
+        style = str((meta or {}).get("style") or "") if isinstance(meta, Mapping) else ""
+        if style == "BADGE_STYLE_TYPE_LIVE_NOW":
+            return True
+    thumb = renderer.get("thumbnailOverlays")
+    for overlay in thumb if isinstance(thumb, list) else []:
+        status = (
+            overlay.get("thumbnailOverlayTimeStatusRenderer")
+            if isinstance(overlay, Mapping)
+            else None
+        )
+        if isinstance(status, Mapping) and str(status.get("style") or "") == "LIVE":
+            return True
+    return False
+
+
+def _watching(renderer: Mapping[str, Any]) -> int:
+    """The concurrent viewer count. "1,169 watching" and "1.2K watching" both become a number."""
+    for field in ("viewCountText", "shortViewCountText"):
+        text = _runs(renderer.get(field))
+        if not text or "watch" not in text.lower():
+            continue
+        match = re.search(r"([\d.,]+)\s*([KMB])?", text, re.IGNORECASE)
+        if not match:
+            continue
+        digits = match.group(1).replace(",", "")
+        try:
+            number = float(digits)
+        except ValueError:
+            continue
+        scale = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}.get(
+            (match.group(2) or "").lower(), 1
+        )
+        return _number(number * scale)
+    return 0
+
+
+def _youtube_channel(renderer: Mapping[str, Any]) -> str:
+    """The canonical channel address, taken from YouTube's own navigation target.
+
+    Only a /@handle or /channel/ID path is accepted, so a row cannot point the page somewhere else.
+    """
+    for field in ("ownerText", "longBylineText", "shortBylineText"):
+        value = renderer.get(field)
+        runs = value.get("runs") if isinstance(value, Mapping) else None
+        for run in runs if isinstance(runs, list) else []:
+            endpoint = run.get("navigationEndpoint") if isinstance(run, Mapping) else None
+            browse = (
+                endpoint.get("browseEndpoint") if isinstance(endpoint, Mapping) else None
+            )
+            if not isinstance(browse, Mapping):
+                continue
+            base = str(browse.get("canonicalBaseUrl") or "")
+            if re.fullmatch(r"/@[\w.-]{1,80}", base):
+                return "https://www.youtube.com" + base
+            cid = str(browse.get("browseId") or "")
+            if re.fullmatch(r"UC[\w-]{20,24}", cid):
+                return "https://www.youtube.com/channel/" + cid
+    return ""
+
+
+def _youtube_row(renderer: Mapping[str, Any], lang: str) -> dict[str, Any] | None:
+    """One Live now card from a YouTube search result, or None when the row is not a usable live stream."""
+    if not _is_live_badge(renderer):
+        return None
+    vid = str(renderer.get("videoId") or "")
+    # A YouTube video id is exactly 11 characters of this alphabet; anything else is not addressable.
+    if not re.fullmatch(r"[\w-]{11}", vid):
+        return None
+    channel = _youtube_channel(renderer)
+    if not channel:
+        return None
+    name = _runs(renderer.get("ownerText")) or _runs(renderer.get("longBylineText"))
+    if not name:
+        return None
+    return {
+        "key": "youtube:" + vid,
+        "name": name[:80],
+        "platform": "youtube",
+        "channels": {"youtube": channel},
+        "viewers": _watching(renderer),
+        "title": _runs(renderer.get("title"))[:160],
+        # YouTube search does not report a category. Left empty rather than guessed from the title.
+        "game": "",
+        "lang": ("en" if lang == "any" else lang)[:8],
+        "thumb": image_url(YOUTUBE_THUMB.format(vid=vid), 640),
+        "pic": "",
+        "followers": 0,
+        # YouTube embeds start muted and carry no content labels here, so no click-through is required.
+        "gated": False,
+    }
+
+
+def _youtube_rows(lang: str, gaming: bool) -> list[dict[str, Any]]:
+    term = YOUTUBE_TERMS["gaming" if gaming else "all"]
+    payload = _youtube_search(term, lang)
+    found: list[Mapping[str, Any]] = []
+    _renderers(payload, found)
+    seen: set[str] = set()
+    kept: list[dict[str, Any]] = []
+    for renderer in found:
+        row = _youtube_row(renderer, lang)
+        if row is None or row["key"] in seen:
+            continue
+        seen.add(row["key"])
+        kept.append(row)
+    if not kept:
+        raise Unavailable(YOUTUBE_DOWN)
+    _remember(kept)  # search should find these too
+    kept.sort(key=lambda row: row["viewers"], reverse=True)
+    return kept[:MAX_YOUTUBE]
 
 
 def _kick_rows(lang: str) -> list[dict[str, Any]]:
@@ -526,19 +760,68 @@ def _kick_rows(lang: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _platform_rows(
+    label: str, key: str, make: Callable[[], list[dict[str, Any]]], notes: list[str]
+) -> list[dict[str, Any]]:
+    """One platform's cached rows. A platform that is not answering adds a note and no rows.
+
+    Each platform is cached under its own key, so a quiet YouTube never evicts working Twitch rows and the
+    page keeps filling from whatever is up.
+    """
+    try:
+        return [dict(row) for row in cache.shared(key, TOP_TTL, make)]
+    except Unavailable as e:
+        notes.append(str(e))
+        return []
+    except Exception:  # noqa: BLE001 - an upstream shape we did not expect must not take the page down
+        notes.append(label)
+        return []
+
+
 def top_live(lang: str = "en", kind: str = "all") -> dict[str, Any]:
-    """Up to 24 live Twitch channels, plus the person's own live Kick channels."""
+    """Live channels from Twitch and YouTube, plus the person's own live Kick channels.
+
+    Twitch and YouTube are fetched separately. One being down leaves the other's streams on the page, with
+    a sentence in `notes` about the quiet one; only both being down raises.
+    """
     lang, kind = _language(lang), _kind(kind)
     gaming = kind == "gaming"
-    # Shared between everyone: Twitch is asked once per cache period, never per viewer.
-    rows = cache.shared(
-        f"top:{lang}:{kind}", TOP_TTL, lambda: _twitch_rows(lang, gaming)
+    notes: list[str] = []
+    # Shared between everyone: each upstream is asked once per cache period, never once per viewer.
+    twitch = _platform_rows(
+        TWITCH_DOWN, f"top:{lang}:{kind}", lambda: _twitch_rows(lang, gaming), notes
     )
+    youtube = _platform_rows(
+        YOUTUBE_DOWN, f"yt:{lang}:{kind}", lambda: _youtube_rows(lang, gaming), notes
+    )
+    if not twitch and not youtube:
+        raise Unavailable(BOTH_DOWN if len(notes) > 1 else (notes[0] if notes else TWITCH_DOWN))
+
     kick = _kick_rows(lang)
     if gaming:
         kick = [r for r in kick if _is_game(r["game"])]
-    streams = [dict(r) for r in rows] + kick
-    return {"streams": streams, "langs": LANG_LABELS}
+    # Interleave so the page is not a block of Twitch followed by a block of YouTube.
+    streams = _mixed(twitch, youtube) + kick
+    return {"streams": streams[:MAX_ROWS + MAX_YOUTUBE], "langs": LANG_LABELS, "notes": notes}
+
+
+def _mixed(
+    twitch: list[dict[str, Any]], youtube: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Twitch-led order with YouTube rows worked in, so both platforms are visible without scrolling."""
+    if not youtube:
+        return twitch
+    if not twitch:
+        return youtube
+    every = max(2, round(len(twitch) / len(youtube)) or 2)
+    out: list[dict[str, Any]] = []
+    pending = list(youtube)
+    for index, row in enumerate(twitch, start=1):
+        out.append(row)
+        if pending and index % every == 0:
+            out.append(pending.pop(0))
+    out.extend(pending)
+    return out
 
 
 # ------------------------------------------------------------------ famous
@@ -777,6 +1060,24 @@ def _search(q: str) -> dict[str, Any]:
         twitch_row: dict[str, Any] | None = _twitch_user(slug)
         if twitch_row is not None:
             rows.insert(0, twitch_row)
+            seen.add(twitch_row["key"])
+
+    # Ask YouTube too, so searching finds channels that only stream there. A quiet YouTube just means the
+    # Twitch and remembered results stand on their own.
+    if len(rows) < SEARCH_ROWS:
+        try:
+            found: list[Mapping[str, Any]] = []
+            _renderers(_youtube_search(q, "any"), found)
+            for renderer in found:
+                yt_row = _youtube_row(renderer, "any")
+                if yt_row is None or yt_row["key"] in seen:
+                    continue
+                seen.add(yt_row["key"])
+                rows.append(yt_row)
+                if len(rows) >= SEARCH_ROWS:
+                    break
+        except Unavailable:
+            pass
     return {"streams": rows[:SEARCH_ROWS], "q": q}
 
 
