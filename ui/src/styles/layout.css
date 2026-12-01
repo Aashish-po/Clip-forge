@@ -74,7 +74,6 @@
   flex-direction: column;
   gap: 2px;
 }
-
 .nav-group-label {
   font-size: 10px;
   font-weight: 700;
@@ -213,6 +212,104 @@
   background: var(--surface-2);
 }
 
+.content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s7) var(--s6) var(--s9);
+  scroll-behavior: smooth;
+}
+
+.scrim {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(3, 6, 5, 0.62);
+  z-index: 35;
+  border: 0;
+  padding: 0;
+}
+
+/* ------------------------------------------------------------------ pages */
+.page {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s6);
+}
+
+.page.narrow {
+  max-width: 880px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s4);
+  flex-wrap: wrap;
+}
+.page-head .page-head-text {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.page-title {
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+.page-sub {
+  margin-top: var(--s1);
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  max-width: 72ch;
+}
+.page-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+
+.grid-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--s4);
+}
+.grid-cards.wide {
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+}
+.grid-cards.compact {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: start;
+}
+.split.side {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+.split.aside {
+  grid-template-columns: 280px minmax(0, 1fr);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s4);
+}
+
 /* ------------------------------------------------------------------ row utilities for page layout */
 .row {
   display: flex;
@@ -261,7 +358,6 @@
   align-items: flex-end;
   flex-wrap: wrap;
 }
-
 /* ------------------------------------------------------------------ responsive */
 @media (max-width: 1100px) {
   :root {
