@@ -21,7 +21,7 @@ export interface FamousStreamer {
   channels: Record<string, string>;
   cover: string;
   pic: string;
-  live: { platform: string; viewers: number; embed: string; thumb: string } | null;
+  live: { platform: string; viewers: number; embed: string; thumb: string; gated: boolean } | null;
   followers: number;
   group: string;
 }

@@ -52,12 +52,14 @@ function playerForFamous(streamer: FamousStreamer): PlayerSelection | null {
     title: "",
     thumb: streamer.live.thumb || streamer.cover,
     viewers: streamer.live.viewers,
-    gated: false,
+    gated: streamer.live.gated,
   };
 }
 
 function formatViewers(value: number) {
-  return new Intl.NumberFormat(undefined, { notation: "compact" }).format(value || 0);
+  return new Intl.NumberFormat(undefined, { notation: "compact" }).format(
+    value || 0,
+  );
 }
 
 function playerUrl(selection: PlayerSelection) {
@@ -125,15 +127,25 @@ function StreamPlayer({
       ) : (
         <div
           className="discover-player-poster"
-          style={selection.thumb ? { backgroundImage: `url("${selection.thumb}")` } : undefined}
+          style={
+            selection.thumb
+              ? { backgroundImage: `url("${selection.thumb}")` }
+              : undefined
+          }
         >
           <div className="discover-player-overlay">
             {selection.gated && !gatedStarted ? (
-              <button type="button" className="btn-primary" onClick={onPlayGated}>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={onPlayGated}
+              >
                 Play {selection.name}
               </button>
             ) : (
-              <span>{visible ? "Stream unavailable" : "Player loads when visible"}</span>
+              <span>
+                {visible ? "Stream unavailable" : "Player loads when visible"}
+              </span>
             )}
           </div>
         </div>
@@ -158,7 +170,9 @@ export default function Discover() {
 
   const rows = live.data?.streams ?? EMPTY_STREAMS;
   const selected = useMemo(() => {
-    const stream = [...rows, ...(searchRows ?? [])].find((row) => row.key === selectedKey);
+    const stream = [...rows, ...(searchRows ?? [])].find(
+      (row) => row.key === selectedKey,
+    );
     if (stream) return playerFor(stream);
     const streamers = famous.data?.streamers || [];
     const chosen = streamers.find((person) => person.key === selectedKey);
@@ -191,7 +205,11 @@ export default function Discover() {
       setSearchRows(result.streams);
       setSearchError("");
     } catch (error) {
-      setSearchError(error instanceof Error ? error.message : "Search didn't work. Try again.");
+      setSearchError(
+        error instanceof Error
+          ? error.message
+          : "Search didn't work. Try again.",
+      );
     }
   };
 
@@ -206,22 +224,34 @@ export default function Discover() {
       const channel = stream.channels[stream.platform];
       await apiFetch(`/api/creators/${encodeURIComponent(created.id)}`, {
         method: "PUT",
-        body: JSON.stringify({ channel, channels: stream.channels, lang: stream.lang || "en" }),
+        body: JSON.stringify({
+          channel,
+          channels: stream.channels,
+          lang: stream.lang || "en",
+        }),
       });
       setNotice(`${stream.name} was added to your creators.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Couldn't add that streamer.");
+      setNotice(
+        error instanceof Error ? error.message : "Couldn't add that streamer.",
+      );
     } finally {
       setAdding("");
     }
   };
 
   const visibleFamous = (famous.data?.streamers || []).filter(
-    (person) => !person.live && (famousGroup === "all" || person.group === famousGroup),
+    (person) =>
+      !person.live && (famousGroup === "all" || person.group === famousGroup),
   );
-  const liveFamous = (famous.data?.streamers || []).filter((person) => person.live);
+  const liveFamous = (famous.data?.streamers || []).filter(
+    (person) => person.live,
+  );
   const visibleSearch = searchRows || [];
-  const languageOptions = live.data?.langs || { en: "English", any: "Any language" };
+  const languageOptions = live.data?.langs || {
+    en: "English",
+    any: "Any language",
+  };
 
   return (
     <div className="page discover-page">
@@ -229,14 +259,23 @@ export default function Discover() {
         title="Live now"
         subtitle="Find a stream and add its channel to your creators."
         optionalAction={
-          <button type="button" className="btn-secondary" onClick={live.reload} disabled={live.loading}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={live.reload}
+            disabled={live.loading}
+          >
             <RefreshCw size={16} aria-hidden="true" /> Refresh
           </button>
         }
       />
 
       <div className="discover-toolbar">
-        <div className="discover-chips" role="group" aria-label="Stream category">
+        <div
+          className="discover-chips"
+          role="group"
+          aria-label="Stream category"
+        >
           {[
             ["gaming", "Gaming"],
             ["all", "Everything"],
@@ -257,14 +296,25 @@ export default function Discover() {
         </div>
         <label className="discover-language">
           <span>Language</span>
-          <select className="input" value={lang} onChange={(event) => setLang(event.target.value)}>
+          <select
+            className="input"
+            value={lang}
+            onChange={(event) => setLang(event.target.value)}
+          >
             {Object.entries(languageOptions).map(([code, label]) => (
-              <option value={code} key={code}>{label}</option>
+              <option value={code} key={code}>
+                {label}
+              </option>
             ))}
           </select>
         </label>
-        <form className="discover-search" onSubmit={(event) => void search(event)}>
-          <label className="sr-only" htmlFor="discover-search">Search streams</label>
+        <form
+          className="discover-search"
+          onSubmit={(event) => void search(event)}
+        >
+          <label className="sr-only" htmlFor="discover-search">
+            Search streams
+          </label>
           <input
             id="discover-search"
             className="input"
@@ -280,22 +330,40 @@ export default function Discover() {
       </div>
 
       {(live.error || famous.error || searchError || notice) && (
-        <div className={`discover-notice${notice ? " success" : ""}`} role="status">
+        <div
+          className={`discover-notice${notice ? " success" : ""}`}
+          role="status"
+        >
           {notice || searchError || live.error || famous.error}
           {(live.error || famous.error) && !notice && (
-            <button type="button" className="text-button" onClick={() => {
-              if (live.error) live.reload();
-              if (famous.error) famous.reload();
-            }}>Retry</button>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                if (live.error) live.reload();
+                if (famous.error) famous.reload();
+              }}
+            >
+              Retry
+            </button>
           )}
         </div>
       )}
 
       {searchRows !== null ? (
-        <section className="discover-section" aria-labelledby="search-results-title">
+        <section
+          className="discover-section"
+          aria-labelledby="search-results-title"
+        >
           <div className="discover-section-head">
             <h2 id="search-results-title">Search results</h2>
-            <button type="button" className="text-button" onClick={() => setSearchRows(null)}>Clear</button>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => setSearchRows(null)}
+            >
+              Clear
+            </button>
           </div>
           {visibleSearch.length ? (
             <div className="discover-grid">
@@ -309,12 +377,19 @@ export default function Discover() {
                 />
               ))}
             </div>
-          ) : <p className="discover-empty">No matching streams. Try a channel name or game.</p>}
+          ) : (
+            <p className="discover-empty">
+              No matching streams. Try a channel name or game.
+            </p>
+          )}
         </section>
       ) : (
         <>
           {selected && (
-            <section className="discover-stage" aria-label="Featured live stream">
+            <section
+              className="discover-stage"
+              aria-label="Featured live stream"
+            >
               <div className="discover-stage-main">
                 <StreamPlayer
                   selection={selected}
@@ -327,40 +402,59 @@ export default function Discover() {
                     <h2>{selected.name}</h2>
                     {selected.title && <p>{selected.title}</p>}
                   </div>
-                  <span className="discover-viewers">{formatViewers(selected.viewers)} watching</span>
+                  <span className="discover-viewers">
+                    {formatViewers(selected.viewers)} watching
+                  </span>
                 </div>
               </div>
-              <div className="discover-stage-rail" aria-label="Other live streams">
-                {rows.filter((row) => row.key !== selected.key).slice(0, 5).map((stream) => (
-                  <button
-                    type="button"
-                    className="discover-rail-row"
-                    key={stream.key}
-                    onClick={() => selectStream(stream)}
-                    aria-label={`Watch ${stream.name}`}
-                  >
-                    <span className="discover-rail-thumb">
-                      {stream.thumb && <img src={stream.thumb} alt="" loading="lazy" />}
-                      <span className="live-pill">LIVE</span>
-                    </span>
-                    <span className="discover-rail-copy">
-                      <strong>{stream.name}</strong>
-                      <span>{stream.game || stream.platform}</span>
-                      <small>{formatViewers(stream.viewers)} watching</small>
-                    </span>
-                  </button>
-                ))}
-                {!rows.length && visibleFamous.slice(0, 3).map((person) => (
-                  <div className="discover-rail-row quiet" key={person.key}>
-                    <span className="discover-rail-thumb"><Users size={20} /></span>
-                    <span className="discover-rail-copy"><strong>{person.name}</strong><span>Followed creator</span></span>
-                  </div>
-                ))}
+              <div
+                className="discover-stage-rail"
+                aria-label="Other live streams"
+              >
+                {rows
+                  .filter((row) => row.key !== selected.key)
+                  .slice(0, 5)
+                  .map((stream) => (
+                    <button
+                      type="button"
+                      className="discover-rail-row"
+                      key={stream.key}
+                      onClick={() => selectStream(stream)}
+                      aria-label={`Watch ${stream.name}`}
+                    >
+                      <span className="discover-rail-thumb">
+                        {stream.thumb && (
+                          <img src={stream.thumb} alt="" loading="lazy" />
+                        )}
+                        <span className="live-pill">LIVE</span>
+                      </span>
+                      <span className="discover-rail-copy">
+                        <strong>{stream.name}</strong>
+                        <span>{stream.game || stream.platform}</span>
+                        <small>{formatViewers(stream.viewers)} watching</small>
+                      </span>
+                    </button>
+                  ))}
+                {!rows.length &&
+                  visibleFamous.slice(0, 3).map((person) => (
+                    <div className="discover-rail-row quiet" key={person.key}>
+                      <span className="discover-rail-thumb">
+                        <Users size={20} />
+                      </span>
+                      <span className="discover-rail-copy">
+                        <strong>{person.name}</strong>
+                        <span>Followed creator</span>
+                      </span>
+                    </div>
+                  ))}
               </div>
             </section>
           )}
 
-          <section className="discover-section" aria-labelledby="live-list-title">
+          <section
+            className="discover-section"
+            aria-labelledby="live-list-title"
+          >
             <div className="discover-section-head">
               <div>
                 <h2 id="live-list-title">Live streams</h2>
@@ -369,7 +463,9 @@ export default function Discover() {
             </div>
             {live.loading && !live.data ? (
               <div className="discover-grid" aria-label="Loading streams">
-                {Array.from({ length: 6 }, (_, index) => <div className="discover-skeleton" key={index} />)}
+                {Array.from({ length: 6 }, (_, index) => (
+                  <div className="discover-skeleton" key={index} />
+                ))}
               </div>
             ) : rows.length ? (
               <div className="discover-grid">
@@ -384,28 +480,52 @@ export default function Discover() {
                 ))}
               </div>
             ) : (
-              <p className="discover-empty">Nobody is live in this language right now.</p>
+              <p className="discover-empty">
+                Nobody is live in this language right now.
+              </p>
             )}
           </section>
 
           {liveFamous.length > 0 && (
-            <section className="discover-section" aria-labelledby="tracked-live-title">
+            <section
+              className="discover-section"
+              aria-labelledby="tracked-live-title"
+            >
               <div className="discover-section-head">
                 <div>
                   <h2 id="tracked-live-title">Your streamers live now</h2>
-                  <p>Tracked Twitch, YouTube and Kick channels that are live.</p>
+                  <p>
+                    Tracked Twitch, YouTube and Kick channels that are live.
+                  </p>
                 </div>
-                <button type="button" className="text-button" onClick={famous.reload}>Refresh</button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={famous.reload}
+                >
+                  Refresh
+                </button>
               </div>
               <div className="discover-famous-grid">
                 {liveFamous.map((person) => (
                   <article className="discover-famous-card" key={person.key}>
-                    {person.cover && <img src={person.cover} alt="" loading="lazy" />}
+                    {person.cover && (
+                      <img src={person.cover} alt="" loading="lazy" />
+                    )}
                     <div>
                       <strong>{person.name}</strong>
-                      <span>{formatViewers(person.live?.viewers || 0)} watching · {person.live?.platform}</span>
+                      <span>
+                        {formatViewers(person.live?.viewers || 0)} watching ·{" "}
+                        {person.live?.platform}
+                      </span>
                     </div>
-                    <button type="button" className="btn-secondary" onClick={() => selectFamous(person)}>Watch</button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => selectFamous(person)}
+                    >
+                      Watch
+                    </button>
                   </article>
                 ))}
               </div>
@@ -413,16 +533,35 @@ export default function Discover() {
           )}
 
           {visibleFamous.length > 0 && (
-            <section className="discover-section" aria-labelledby="famous-title">
+            <section
+              className="discover-section"
+              aria-labelledby="famous-title"
+            >
               <div className="discover-section-head">
                 <div>
                   <h2 id="famous-title">Creators to check out</h2>
-                  <p>Hand-picked channels. Their live status may take a moment to update.</p>
+                  <p>
+                    Hand-picked channels. Their live status may take a moment to
+                    update.
+                  </p>
                 </div>
-                <button type="button" className="text-button" onClick={famous.reload}>Refresh</button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={famous.reload}
+                >
+                  Refresh
+                </button>
               </div>
-              <div className="discover-chips" role="group" aria-label="Featured creator group">
-                {[["all", "All"], ...Object.entries(famous.data?.groups || {})].map(([value, label]) => (
+              <div
+                className="discover-chips"
+                role="group"
+                aria-label="Featured creator group"
+              >
+                {[
+                  ["all", "All"],
+                  ...Object.entries(famous.data?.groups || {}),
+                ].map(([value, label]) => (
                   <button
                     type="button"
                     key={value}
@@ -439,13 +578,24 @@ export default function Discover() {
                   const channel = Object.values(person.channels)[0];
                   return (
                     <article className="discover-famous-card" key={person.key}>
-                      {person.cover && <img src={person.cover} alt="" loading="lazy" />}
+                      {person.cover && (
+                        <img src={person.cover} alt="" loading="lazy" />
+                      )}
                       <div>
                         <strong>{person.name}</strong>
-                        <span>{person.live ? "Live now" : "Not live right now"}</span>
+                        <span>
+                          {person.live ? "Live now" : "Not live right now"}
+                        </span>
                       </div>
                       {channel && (
-                        <a className="btn-secondary" href={channel} target="_blank" rel="noreferrer">Visit</a>
+                        <a
+                          className="btn-secondary"
+                          href={channel}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Visit
+                        </a>
                       )}
                     </article>
                   );
@@ -476,7 +626,9 @@ function StreamCard({
         <span className="discover-card-cover">
           {stream.thumb && <img src={stream.thumb} alt="" loading="lazy" />}
           <span className="live-pill">LIVE</span>
-          <span className="discover-viewers">{formatViewers(stream.viewers)} watching</span>
+          <span className="discover-viewers">
+            {formatViewers(stream.viewers)} watching
+          </span>
         </span>
         <span className="discover-card-details">
           <span className="discover-avatar">

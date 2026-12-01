@@ -48,17 +48,30 @@ def check(name: str, got: Any, want: Any = True) -> None:
 
 def run() -> None:
     status = client.get("/api/status").json()
-    check("feature flags are published", status["features"], {"discover": True, "campaigns": True})
+    check(
+        "feature flags are published",
+        status["features"],
+        {"discover": True, "campaigns": True},
+    )
 
     live = client.get("/api/discover/live?lang=zz&kind=gaming")
     check("live streams load from the offline fixture", live.status_code, 200)
     if live.status_code == 200:
         row = live.json()["streams"][0]
         check("unsupported language falls back to English", row["lang"], "en")
-        check("gaming row contains normalized channel and category", (row["key"], row["game"]), ("twitch:fixture_channel", "Fixture Game"))
-        check("remote image URL is proxied", row["thumb"].startswith("/api/discover/img?u="))
+        check(
+            "gaming row contains normalized channel and category",
+            (row["key"], row["game"]),
+            ("twitch:fixture_channel", "Fixture Game"),
+        )
+        check(
+            "remote image URL is proxied",
+            row["thumb"].startswith("/api/discover/img?u="),
+        )
 
-    tracked = client.post("/api/creators", json={"name": "Tracked streamer"}, headers=origin)
+    tracked = client.post(
+        "/api/creators", json={"name": "Tracked streamer"}, headers=origin
+    )
     check("tracked streamer is created for discovery", tracked.status_code, 200)
     if tracked.status_code == 200:
         client.put(
@@ -73,23 +86,73 @@ def run() -> None:
     famous = client.get("/api/discover/famous")
     check("famous streamers load without external requests", famous.status_code, 200)
     if famous.status_code == 200:
-        kai = next(row for row in famous.json()["streamers"] if row["name"] == "Kai Cenat")
-        check("famous live state is mapped", (kai["live"]["platform"], kai["live"]["embed"]), ("twitch", "kaicenat"))
-        tracked_row = next(row for row in famous.json()["streamers"] if row["name"] == "Tracked streamer")
-        check("tracked YouTube channels are added per user", (tracked_row["group"], tracked_row["live"]["embed"]), ("tracked", "fixture-video-id"))
-    check("famous list works without a creator context", bool(discover.famous()["streamers"]))
+        kai = next(
+            row for row in famous.json()["streamers"] if row["name"] == "Kai Cenat"
+        )
+        check(
+            "famous live state is mapped",
+            (kai["live"]["platform"], kai["live"]["embed"]),
+            ("twitch", "kaicenat"),
+        )
+        check(
+            "Twitch featured streams require a click before playback",
+            kai["live"]["gated"],
+        )
+        tracked_row = next(
+            row
+            for row in famous.json()["streamers"]
+            if row["name"] == "Tracked streamer"
+        )
+        check(
+            "tracked YouTube channels are added per user",
+            (tracked_row["group"], tracked_row["live"]["embed"]),
+            ("tracked", "fixture-video-id"),
+        )
+    check(
+        "famous list works without a creator context",
+        bool(discover.famous()["streamers"]),
+    )
 
     search = client.get("/api/discover/search?q=fixture_channel")
-    check("channel search returns the matching stream", search.status_code == 200 and search.json()["streams"][0]["key"] == "twitch:fixture_channel")
-    check("HTTP images are rejected without fetching", client.get("/api/discover/img", params={"u": "http://static-cdn.jtvnw.net/a.jpg"}).status_code, 404)
-    check("off-list image hosts are rejected", client.get("/api/discover/img", params={"u": "https://example.com/a.jpg"}).status_code, 404)
-    check("invalid proxy widths are rejected", client.get("/api/discover/img", params={"u": "https://static-cdn.jtvnw.net/a.jpg", "w": "999"}).status_code, 404)
+    check(
+        "channel search returns the matching stream",
+        search.status_code == 200
+        and search.json()["streams"][0]["key"] == "twitch:fixture_channel",
+    )
+    check(
+        "HTTP images are rejected without fetching",
+        client.get(
+            "/api/discover/img", params={"u": "http://static-cdn.jtvnw.net/a.jpg"}
+        ).status_code,
+        404,
+    )
+    check(
+        "off-list image hosts are rejected",
+        client.get(
+            "/api/discover/img", params={"u": "https://example.com/a.jpg"}
+        ).status_code,
+        404,
+    )
+    check(
+        "invalid proxy widths are rejected",
+        client.get(
+            "/api/discover/img",
+            params={"u": "https://static-cdn.jtvnw.net/a.jpg", "w": "999"},
+        ).status_code,
+        404,
+    )
 
     original_top_live = discover.top_live
     try:
-        discover.top_live = lambda *_args: (_ for _ in ()).throw(discover.Unavailable(discover.TWITCH_DOWN))
+        discover.top_live = lambda *_args: (_ for _ in ()).throw(
+            discover.Unavailable(discover.TWITCH_DOWN)
+        )
         unavailable = client.get("/api/discover/live?lang=fr&kind=all")
-        check("upstream live errors map to a safe 503", (unavailable.status_code, unavailable.json().get("detail")), (503, discover.TWITCH_DOWN))
+        check(
+            "upstream live errors map to a safe 503",
+            (unavailable.status_code, unavailable.json().get("detail")),
+            (503, discover.TWITCH_DOWN),
+        )
     finally:
         discover.top_live = original_top_live
 
@@ -99,9 +162,16 @@ def run() -> None:
         discover._fetch_image = lambda url: (b"fixture image", "image/jpeg")
         preview = client.get(
             "/api/discover/img",
-            params={"u": "https://static-cdn.jtvnw.net/previews-ttv/live_user_fixture-640x360.jpg", "w": "640"},
+            params={
+                "u": "https://static-cdn.jtvnw.net/previews-ttv/live_user_fixture-640x360.jpg",
+                "w": "640",
+            },
         )
-        check("proxy returns images with the short preview cache lifetime", (preview.status_code, preview.headers.get("cache-control")), (200, "private, max-age=240"))
+        check(
+            "proxy returns images with the short preview cache lifetime",
+            (preview.status_code, preview.headers.get("cache-control")),
+            (200, "private, max-age=240"),
+        )
     finally:
         discover._fetch_image = original_fetch_for_route
         discover._lru.clear()
@@ -109,42 +179,76 @@ def run() -> None:
     listing = client.get("/api/campaigns")
     check("public campaigns parse from the offline fixture", listing.status_code, 200)
     if listing.status_code == 200:
-        public = next(row for row in listing.json()["campaigns"] if row["id"] == "f1234567")
-        check("campaign listing normalizes payout and budget", (public["rate"], public["left"], public["platforms"]), (2.5, 8000.0, ["TikTok", "YouTube"]))
-        check("public campaign images use the proxy", public["thumb"].startswith("/api/discover/img?u="))
+        public = next(
+            row for row in listing.json()["campaigns"] if row["id"] == "f1234567"
+        )
+        check(
+            "campaign listing normalizes payout and budget",
+            (public["rate"], public["left"], public["platforms"]),
+            (2.5, 8000.0, ["TikTok", "YouTube"]),
+        )
+        check(
+            "public campaign images use the proxy",
+            public["thumb"].startswith("/api/discover/img?u="),
+        )
 
     original_campaign_list = campaigns.merged
     try:
-        campaigns.merged = lambda: (_ for _ in ()).throw(campaigns.Unavailable(campaigns.CAMPAIGNS_DOWN))
+        campaigns.merged = lambda: (_ for _ in ()).throw(
+            campaigns.Unavailable(campaigns.CAMPAIGNS_DOWN)
+        )
         unavailable = client.get("/api/campaigns")
-        check("campaign upstream errors map to a safe 503", (unavailable.status_code, unavailable.json().get("detail")), (503, campaigns.CAMPAIGNS_DOWN))
+        check(
+            "campaign upstream errors map to a safe 503",
+            (unavailable.status_code, unavailable.json().get("detail")),
+            (503, campaigns.CAMPAIGNS_DOWN),
+        )
     finally:
         campaigns.merged = original_campaign_list
 
     detail = client.get("/api/campaigns/f1234567")
     check("public campaign detail is available", detail.status_code, 200)
     if detail.status_code == 200:
-        check("detail contains the full brief and platform pay", (detail.json()["brief"], detail.json()["pay"][0]["rate"]), ("Full fixture campaign brief.", 2.5))
+        check(
+            "detail contains the full brief and platform pay",
+            (detail.json()["brief"], detail.json()["pay"][0]["rate"]),
+            ("Full fixture campaign brief.", 2.5),
+        )
 
     created = client.post(
         "/api/campaigns",
-        json={"name": "My test campaign", "brand": "My brand", "rate": 3.5, "budget": 1200, "hashtags": "#clip #brand"},
+        json={
+            "name": "My test campaign",
+            "brand": "My brand",
+            "rate": 3.5,
+            "budget": 1200,
+            "hashtags": "#clip #brand",
+        },
         headers=origin,
     )
     check("own campaign can be created", created.status_code, 200)
     if created.status_code == 200:
         own = created.json()
         key = own["key"]
-        check("own campaign has a scoped key and cleaned tags", (len(key), own["hashtags"]), (8, ["#clip", "#brand"]))
+        check(
+            "own campaign has a scoped key and cleaned tags",
+            (len(key), own["hashtags"]),
+            (8, ["#clip", "#brand"]),
+        )
 
         updated = client.put(
             f"/api/campaigns/{key}",
             json={"name": "Updated test campaign", "ready": True},
             headers=origin,
         )
-        check("own campaign can be edited", updated.status_code == 200 and updated.json()["ready"])
+        check(
+            "own campaign can be edited",
+            updated.status_code == 200 and updated.json()["ready"],
+        )
 
-        creator = client.post("/api/creators", json={"name": "Campaign streamer"}, headers=origin)
+        creator = client.post(
+            "/api/creators", json={"name": "Campaign streamer"}, headers=origin
+        )
         check("campaign streamer can be created", creator.status_code, 200)
         if creator.status_code == 200:
             creator_id = creator.json()["id"]
@@ -153,12 +257,23 @@ def run() -> None:
                 json={"creator_id": creator_id},
                 headers=origin,
             )
-            check("campaign can be linked to a creator", used.status_code == 200 and used.json()["creator"]["campaign_use"] == key)
+            check(
+                "campaign can be linked to a creator",
+                used.status_code == 200
+                and used.json()["creator"]["campaign_use"] == key,
+            )
             usage = client.get(f"/api/campaigns/{key}/usage")
-            check("usage lists the linked creator", usage.status_code == 200 and usage.json()["creators"][0]["current"])
+            check(
+                "usage lists the linked creator",
+                usage.status_code == 200 and usage.json()["creators"][0]["current"],
+            )
 
             creator_data = client.get(f"/api/creators/{creator_id}").json()
-            check("creator campaign fields survive normalization", creator_data["campaign_keys"], [key])
+            check(
+                "creator campaign fields survive normalization",
+                creator_data["campaign_keys"],
+                [key],
+            )
             with ctx.as_user(auth.local_user().id):
                 job = jobs.create(
                     {"type": "link", "url": "https://youtube.com/watch?v=fixture"},
@@ -166,37 +281,70 @@ def run() -> None:
                     enqueue=False,
                     creator=creator_id,
                 )
-            check("new jobs retain the selected campaign metadata", job["options"]["campaign"]["key"], key)
+            check(
+                "new jobs retain the selected campaign metadata",
+                job["options"]["campaign"]["key"],
+                key,
+            )
 
         bad_logo = client.post(
             f"/api/campaigns/{key}/logo",
             files={"file": ("logo.png", b"not an image", "image/png")},
             headers=origin,
         )
-        check("logo bytes are validated, not trusted by filename", bad_logo.status_code, 400)
+        check(
+            "logo bytes are validated, not trusted by filename",
+            bad_logo.status_code,
+            400,
+        )
         good_logo = client.post(
             f"/api/campaigns/{key}/logo",
             files={"file": ("logo.png", b"\x89PNG\r\n\x1a\nfixture", "image/png")},
             headers=origin,
         )
         check("valid logo uploads through the Gate cap", good_logo.status_code, 200)
-        check("uploaded logo is served privately", client.get(f"/api/campaigns/{key}/logo").headers.get("cache-control"), "private, max-age=300")
+        check(
+            "uploaded logo is served privately",
+            client.get(f"/api/campaigns/{key}/logo").headers.get("cache-control"),
+            "private, max-age=300",
+        )
         removed = client.delete(f"/api/campaigns/{key}", headers=origin)
         check("own campaign can be removed", removed.status_code, 200)
         if creator.status_code == 200:
-            check("deleting campaign clears creator links", client.get(f"/api/creators/{creator.json()['id']}").json()["campaign_keys"], [])
-        check("removed campaign key is no longer visible", client.get(f"/api/campaigns/{key}").status_code, 404)
+            check(
+                "deleting campaign clears creator links",
+                client.get(f"/api/creators/{creator.json()['id']}").json()[
+                    "campaign_keys"
+                ],
+                [],
+            )
+        check(
+            "removed campaign key is no longer visible",
+            client.get(f"/api/campaigns/{key}").status_code,
+            404,
+        )
 
     owner, _ = auth._create("campaign-owner@example.test", "Owner", password_hash="x")
     other, _ = auth._create("campaign-other@example.test", "Other", password_hash="x")
     with ctx.as_user(owner.id):
         private = campaigns.own_create({"name": "Private record"})
     with ctx.as_user(other.id):
-        check("another user cannot read a campaign key", campaigns.get_own(private["key"]), None)
-        check("another user cannot delete a campaign key", campaigns.own_delete(private["key"]), False)
+        check(
+            "another user cannot read a campaign key",
+            campaigns.get_own(private["key"]),
+            None,
+        )
+        check(
+            "another user cannot delete a campaign key",
+            campaigns.own_delete(private["key"]),
+            False,
+        )
         check(
             "tracked channels are not leaked through the shared famous cache",
-            all(row["name"] != "Tracked streamer" for row in discover.famous()["streamers"]),
+            all(
+                row["name"] != "Tracked streamer"
+                for row in discover.famous()["streamers"]
+            ),
         )
 
     cache.forget("test:single-flight")
@@ -211,8 +359,16 @@ def run() -> None:
         return "shared result"
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        values = list(pool.map(lambda _i: cache.shared("test:single-flight", 60, make_value), range(8)))
-    check("cold shared cache fetches once for concurrent callers", (calls, set(values)), (1, {"shared result"}))
+        values = list(
+            pool.map(
+                lambda _i: cache.shared("test:single-flight", 60, make_value), range(8)
+            )
+        )
+    check(
+        "cold shared cache fetches once for concurrent callers",
+        (calls, set(values)),
+        (1, {"shared result"}),
+    )
 
     try:
         discover.image("https://evil.example/picture.jpg", 640)
@@ -224,7 +380,10 @@ def run() -> None:
     class FakeResponse:
         def __init__(self, content_type: str, body: bytes) -> None:
             self.status = 200
-            self.headers = {"Content-Type": content_type, "Content-Length": str(len(body))}
+            self.headers = {
+                "Content-Type": content_type,
+                "Content-Length": str(len(body)),
+            }
             self.body = body
 
         def __enter__(self) -> FakeResponse:
@@ -241,9 +400,7 @@ def run() -> None:
             super().__init__()
             self.result = result
 
-        def open(
-            self, fullurl: Any, data: Any = None, timeout: Any = None
-        ) -> Any:
+        def open(self, fullurl: Any, data: Any = None, timeout: Any = None) -> Any:
             if isinstance(self.result, BaseException):
                 raise self.result
             return self.result
@@ -251,7 +408,9 @@ def run() -> None:
     original_opener = discover._image_opener
     valid_url = "https://static-cdn.jtvnw.net/fixture.jpg"
     try:
-        discover._image_opener = lambda: FakeOpener(FakeResponse("image/svg+xml", b"<svg/>"))
+        discover._image_opener = lambda: FakeOpener(
+            FakeResponse("image/svg+xml", b"<svg/>")
+        )
         try:
             discover._fetch_image(valid_url)
             svg_rejected = False
@@ -259,7 +418,9 @@ def run() -> None:
             svg_rejected = True
         check("SVG is rejected by the image proxy", svg_rejected)
 
-        discover._image_opener = lambda: FakeOpener(FakeResponse("image/jpeg", b"x" * (discover.MAX_IMAGE + 1)))
+        discover._image_opener = lambda: FakeOpener(
+            FakeResponse("image/jpeg", b"x" * (discover.MAX_IMAGE + 1))
+        )
         try:
             discover._fetch_image(valid_url)
             large_rejected = False
@@ -298,7 +459,11 @@ def run() -> None:
         discover._lru.clear()
 
     config.DISCOVER = False
-    check("disabled discovery routes are hidden", client.get("/api/discover/live").status_code, 404)
+    check(
+        "disabled discovery routes are hidden",
+        client.get("/api/discover/live").status_code,
+        404,
+    )
     config.DISCOVER = True
 
 
