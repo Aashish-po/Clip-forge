@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,6 +19,8 @@ BASE = f"http://127.0.0.1:{PORT}"
 
 
 def main() -> int:
+    os.environ.setdefault("NO_PROXY", "127.0.0.1,localhost")
+    os.environ.setdefault("no_proxy", "127.0.0.1,localhost")
     data = Path(tempfile.mkdtemp(prefix="clipgrid-test-"))
     env = {
         **os.environ,
@@ -40,6 +41,8 @@ def main() -> int:
         "GOOGLE_CLIENT_FILE": "",
         "PYTHONUNBUFFERED": "1",
         "PYTHONIOENCODING": "utf-8",
+        "NO_PROXY": "127.0.0.1,localhost",
+        "no_proxy": "127.0.0.1,localhost",
         "CLIPGRID_AI_KEY": "",
         "CLIPGRID_AI_KEY_FILE": "",
         "CLIPGRID_AI_MODELS": "",
@@ -58,18 +61,27 @@ def main() -> int:
         )
     try:
         for _ in range(90):
-            try:
-                urllib.request.urlopen(BASE + "/healthz", timeout=2)
+            text = log.read_text(encoding="utf-8", errors="replace")
+            if "ClipGrid is running:" in text:
                 break
-            except Exception:  # noqa: BLE001
-                if server.poll() is not None:
-                    print(log.read_text(encoding="utf-8", errors="replace")[-2000:])
-                    return 1
-                time.sleep(1)
+            if server.poll() is not None:
+                print(text[-2000:])
+                return 1
+            time.sleep(1)
         else:
             print("The test server did not start.")
+            print(log.read_text(encoding="utf-8", errors="replace")[-4000:])
             return 1
         runs = [
+            ("named clip styles", ["tests/test_templates.py"]),
+            ("caption and heading style parts", ["tests/test_style_parts.py"]),
+            (
+                "AI endpoint and provider checks",
+                ["-m", "pytest", "-q", "tests/test_ai_endpoints.py"],
+            ),
+            ("caption rendering", ["tests/test_captions.py"]),
+            ("campaign safety", ["tests/test_campaign_safety.py"]),
+            ("nested clip looks and legacy settings", ["tests/test_clip_look.py"]),
             (
                 "permissions",
                 ["tests/test_permissions.py", BASE, str(ROOT), sys.executable],
@@ -124,7 +136,32 @@ def main() -> int:
             ("the storage folder: full drive, open, move", ["tests/test_storage.py"]),
             ("your own big text on the clips", ["tests/test_bigtext.py"]),
             ("live discovery and campaigns", ["tests/test_discover_campaigns.py"]),
+            (
+                "posting policy decisions",
+                ["-m", "pytest", "-q", "tests/test_policy.py"],
+            ),
+            (
+                "server security",
+                ["-m", "pytest", "-q", "tests/test_server_security.py"],
+            ),
+            ("clip stages", ["-m", "pytest", "-q", "tests/test_stages.py"]),
+            ("desktop shortcut", ["tests/test_shortcut.py"]),
         ]
+        listed = {
+            arg
+            for _name, args in runs
+            for arg in args
+            if arg.replace("\\", "/").startswith("tests/test_")
+            and arg.replace("\\", "/").endswith(".py")
+        }
+        missing = sorted(
+            str(path.relative_to(ROOT)).replace("\\", "/")
+            for path in (ROOT / "tests").glob("test_*.py")
+            if str(path.relative_to(ROOT)).replace("\\", "/") not in listed
+        )
+        if missing:
+            print("Tests missing from the runner: " + ", ".join(missing))
+            return 1
         for name, args in runs:
             print(f"\n=== {name} ===", flush=True)
             r = subprocess.run(

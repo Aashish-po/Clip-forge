@@ -18,6 +18,8 @@ from app import (
     media,
     posting,
     render,
+    skip_ad,
+    updates,
 )
 
 
@@ -84,6 +86,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     monkeypatch.setattr(jobs, "start", lambda: None)
     monkeypatch.setattr(live, "start", lambda: None)
     monkeypatch.setattr(posting, "start", lambda: None)
+    monkeypatch.setattr(skip_ad, "ensure", lambda: False)
+    monkeypatch.setattr(updates, "start", lambda: None)
 
     with TestClient(srv.app, base_url="http://testserver") as c:
         yield c

@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import config, roman
+from . import config, roman, templates
 from .media import NO_WINDOW, run
 
 W, H = config.OUT_W, config.OUT_H
@@ -140,6 +140,26 @@ CAPTION_LEAD = (
 )
 
 
+QUALITIES = (360, 540, 720, 1080)
+SLACK = 1.08
+
+
+def needed_height(look: Mapping[str, Any] | None) -> int:
+    if not isinstance(look, Mapping):
+        return 720
+    cap = look.get("cap") if isinstance(look.get("cap"), Mapping) else {}
+    size = int(cap.get("size", 132)) if isinstance(cap, Mapping) else 132
+    zoom = str(look.get("layout")) == "zoom"
+    height = int(round(H * (size / 132.0) * (1.35 if zoom else 1.0) * SLACK))
+    if height >= 1500:
+        return 1080
+    if height >= 1000:
+        return 720
+    if height >= 700:
+        return 540
+    return 360
+
+
 def install_fonts() -> None:
     """Copy the bundled caption fonts next to the data, so captions look the same on every machine and server."""
     src = Path(__file__).resolve().parent / "fonts"
@@ -229,10 +249,18 @@ def geometry(src_w: int, src_h: int, layout: str) -> tuple[str, int, int, int]:
     return chosen, fg_h, max(230, top - 190), min(1640, top + fg_h + 180)
 
 
-def _hook_events(hook: str, dur: float, y: float) -> list[str]:
+def _hook_events(
+    hook: str, dur: float, y: float, look: Mapping[str, Any] | None = None
+) -> list[str]:
     """The heading: dark text in a white rounded box that fits it, on one line or two balanced ones."""
-    f = _Font.get(str(HOOK["font"]))
-    size: int = int(HOOK["size"])
+    if isinstance(look, Mapping) and not bool(look.get("show", True)):
+        return []
+    hk = look if isinstance(look, Mapping) else {}
+    font_name = str(hk.get("font", HOOK["font"]))
+    if font_name not in templates.FONTS:
+        font_name = str(HOOK["font"])
+    f = _Font.get(font_name)
+    size: int = int(hk.get("size", HOOK["size"]))
     words = hook.split()
     if not words:
         return []
@@ -271,13 +299,19 @@ def _hook_events(hook: str, dur: float, y: float) -> list[str]:
         f"l {fmt_pt(x0)} {fmt_pt(y0 + r)} b {fmt_pt(x0)} {fmt_pt(y0)} {fmt_pt(x0)} {fmt_pt(y0)} {fmt_pt(x0 + r)} {fmt_pt(y0)}"
     )
     span = f"{_ts(0.0)},{_ts(dur)}"
-    ev = [
-        f"Dialogue: 3,{span},Hook,,0,0,0,,{{\\an7\\pos(0,0)\\fad(160,0)\\c&H{HOOK['box']}&\\p1}}{box}{{\\p0}}"
-    ]
+    box_on = bool(hk.get("bg", True))
+    box_col = str(hk.get("bgc", "FFFFFF"))
+    ev: list[str] = []
+    if box_on:
+        ev.append(
+            f"Dialogue: 3,{span},Hook,,0,0,0,,{{\\an7\\pos(0,0)\\fad(160,0)\\c&H{box_col}&\\p1}}{box}{{\\p0}}"
+        )
     for i, line in enumerate(lines):
+        if bool(hk.get("upper", False)):
+            line = line.upper()
         cy = y - line_h * (len(lines) - 1) / 2.0 + i * line_h - f.cap_shift(size)
         ev.append(
-            f"Dialogue: 4,{span},Hook,,0,0,0,,{{\\an5\\pos({W // 2},{cy:.0f})\\fad(160,0)\\fs{size}}}{line}"
+            f"Dialogue: 4,{span},Hook,,0,0,0,,{{\\an5\\pos({W // 2},{cy:.0f})\\fad(160,0)\\fs{size}\\c&H{str(hk.get('color', HOOK['ink']))}&}}{line}"
         )
     return ev
 
@@ -287,12 +321,30 @@ def build_ass(
     start: float,
     end: float,
     hook: str,
-    style_name: str,
+    style_name: str | Mapping[str, Any],
     highlight: Iterable[str],
     hook_y: float,
     cap_y: float,
+    hook_look: Mapping[str, Any] | None = None,
 ) -> str:
-    st = STYLES.get(style_name, STYLES["bounce"])
+    if isinstance(style_name, Mapping):
+        cap = templates.clean_look({"cap": style_name}).get("cap", {})
+    else:
+        cap = templates.clean_look(
+            {"layout": "blur", "cap": templates.for_legacy(style_name)["cap"]}
+        ).get("cap", {})
+    st = {
+        "font": cap["font"],
+        "size": cap["size"],
+        "base": cap["color"],
+        "active": cap["hi"],
+        "strong": cap["key"],
+        "outline": cap["outline"],
+        "shadow": cap["shadow"],
+        "pop": cap["pop"],
+        "upper": cap["upper"],
+        "per": cap["per"],
+    }
     shifted_words = [
         {
             **w,
@@ -311,14 +363,14 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{st["font"]},{st["size"]},&H00{st["base"]},&H00{st["base"]},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{st["outline"]},0,5,0,0,0,1
+Style: Cap,{st["font"]},{st["size"]},&H00{st["base"]},&H00{st["base"]},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{st["outline"]},{st["shadow"]},5,0,0,0,1
 Style: Hook,{HOOK["font"]},{HOOK["size"]},&H00{HOOK["ink"]},&H00{HOOK["ink"]},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     dur = end - start
-    ev = _hook_events(_clean(hook), dur, hook_y)
+    ev = _hook_events(_clean(hook), dur, hook_y, hook_look)
     f = _Font.get(str(st["font"]))
     inside = [
         {**w, "w": _clean(w["w"])}
@@ -471,9 +523,21 @@ def render_clip(
     """Writes <name>.mp4, <name>.jpg and <name>.ass into out_dir. Returns file names."""
     out_dir.mkdir(parents=True, exist_ok=True)
     start, end = float(clip["start"]), float(clip["end"])
-    layout, fg_h, hook_y, cap_y = geometry(
-        src_w, src_h, str(clip.get("layout", "blur"))
-    )
+    look = clip.get("look")
+    if isinstance(look, Mapping):
+        look = templates.clean_look(look)
+        layout_override = str(look["layout"])
+        if layout_override:
+            clip_layout = layout_override
+        else:
+            clip_layout = str(clip.get("layout", "blur"))
+    else:
+        look = None
+        clip_layout = str(clip.get("layout", "blur"))
+    layout, fg_h, hook_y, cap_y = geometry(src_w, src_h, clip_layout)
+    if isinstance(look, Mapping):
+        hook_y = int(round(H * float(look["hook"]["y"]) / 100.0))
+        cap_y = int(round(H * float(look["cap"]["y"]) / 100.0))
     raw_face = clip.get("facecam")
     face: Sequence[int | float] | None = (
         raw_face
@@ -484,14 +548,21 @@ def render_clip(
         layout = "crop"  # no webcam found: the game fills the screen, which is still the right shape
     resolved_hook_y = _hook_y(layout, hook_y, face)
     ass = build_ass(
-        words if clip.get("captions", True) else [],
+        words
+        if (
+            look["cap"]["show"]
+            if isinstance(look, Mapping)
+            else clip.get("captions", True)
+        )
+        else [],
         start,
         end,
         str(clip.get("hook", "")),
-        str(clip.get("style", "bounce")),
+        look["cap"] if isinstance(look, Mapping) else str(clip.get("style", "bounce")),
         clip.get("highlight_words") or [],
         resolved_hook_y,
         cap_y,
+        look["hook"] if isinstance(look, Mapping) else None,
     )
     # The clip is made in a short work folder and moved into place afterwards. The caption step of ffmpeg cannot
     # open files whose full path is longer than 260 characters on Windows, which a data folder deep inside other

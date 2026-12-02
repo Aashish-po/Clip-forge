@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "../lib/api";
 import { PageHeader } from "../components/ui";
 
@@ -146,7 +147,8 @@ interface LiveConsoleProps {
 export default function LiveConsole({
   jid: initialJid,
 }: LiveConsoleProps = {}) {
-  const activeJid = initialJid || "";
+  const [searchParams] = useSearchParams();
+  const activeJid = initialJid || searchParams.get("job") || "";
 
   const liveStatus = useLiveStatus(activeJid);
   const [isRecording, setIsRecording] = useState<boolean>(false);
@@ -373,7 +375,7 @@ export default function LiveConsole({
                       <td className="py-2 pl-2">
                         {v.clip_id ? (
                           <a
-                            href={`/studio?clipId=${v.clip_id}`}
+                            href={`/app/studio?job=${encodeURIComponent(activeJid)}`}
                             className="text-primary-500 hover:underline"
                           >
                             View Clip

@@ -23,14 +23,16 @@ export function InboxPage() {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [statusMsg, setStatusMsg] = useState<string>("");
+  const [loadError, setLoadError] = useState<string>("");
   const navigate = useNavigate();
 
   const loadData = useCallback(async () => {
     try {
       const inboxData = await apiFetch<InboxResponse>("/api/inbox");
       setClips(Array.isArray(inboxData.clips) ? inboxData.clips : []);
+      setLoadError("");
     } catch (err: unknown) {
-      console.error("Failed to load inbox/jobs", err);
+      setLoadError(err instanceof Error ? err.message : "Could not load review clips.");
     } finally {
       setLoading(false);
     }
@@ -53,25 +55,25 @@ export function InboxPage() {
   };
 
   const selectAll = () => {
-    if (selectedIds.length === clips.length) {
+    if (clips.length > 0 && selectedIds.length === clips.length) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(clips.map((c) => clipKey(c.jobId, c.start)));
+      setSelectedIds(clips.map((c) => clipKey(c.jobId, c.clipId)));
     }
   };
 
   const handleAction = async (
     jobId: string,
-    start: number,
+    clipId: string,
     action: "reject" | "post",
   ) => {
-    const key = clipKey(jobId, start);
+    const key = clipKey(jobId, clipId);
     setActionLoading(`${key}-${action}`);
     setErrorMsg("");
     setStatusMsg("");
     try {
       await apiFetch(
-        `/api/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(String(start))}/${action}`,
+        `/api/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/${action}`,
         { method: "POST" },
       );
       setSelectedIds((prev) => prev.filter((id) => id !== key));
@@ -93,11 +95,11 @@ export function InboxPage() {
     setStatusMsg("");
     try {
       const targets = clips.filter((c) =>
-        selectedIds.includes(clipKey(c.jobId, c.start)),
+        selectedIds.includes(clipKey(c.jobId, c.clipId)),
       );
       for (const item of targets) {
         await apiFetch(
-          `/api/jobs/${encodeURIComponent(item.jobId)}/clips/${encodeURIComponent(String(item.start))}/${action}`,
+          `/api/jobs/${encodeURIComponent(item.jobId)}/clips/${encodeURIComponent(item.clipId)}/${action}`,
           { method: "POST" },
         );
       }
@@ -117,7 +119,7 @@ export function InboxPage() {
 
   const handleShare = async (e: React.MouseEvent, item: ClipItem) => {
     e.stopPropagation();
-    const shareUrl = `${window.location.origin}/app/studio?job=${encodeURIComponent(item.jobId)}`;
+    const shareUrl = `${window.location.origin}/app/studio?job=${encodeURIComponent(item.jobId)}&clip=${encodeURIComponent(item.clipId)}`;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -139,7 +141,7 @@ export function InboxPage() {
   };
 
   if (loading) {
-    return <div className="p-10 text-sm text-fg-muted">Loading inbox...</div>;
+    return <div className="p-10 text-sm text-fg-muted" role="status">Loading inbox…</div>;
   }
 
   return (
@@ -174,7 +176,14 @@ export function InboxPage() {
         </div>
       )}
 
-      {clips.length === 0 ? (
+      {loadError && (
+        <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
+          <p>{clips.length ? `Could not refresh the inbox: ${loadError}` : `Could not load inbox: ${loadError}`}</p>
+          <button type="button" className="btn-secondary mt-2" onClick={() => { setLoading(true); void loadData(); }}>Retry inbox</button>
+        </div>
+      )}
+
+      {clips.length === 0 && loadError ? null : clips.length === 0 ? (
         <EmptyState
           title="Inbox is empty"
           action={
@@ -192,7 +201,7 @@ export function InboxPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 pb-24">
           {clips.map((item) => {
-            const key = clipKey(item.jobId, item.start);
+            const key = clipKey(item.jobId, item.clipId);
             const isSelected = selectedIds.includes(key);
             const durationSec = Math.round(
               item.duration || (item.end ?? item.start) - item.start,
@@ -201,10 +210,10 @@ export function InboxPage() {
             const downloadUrl = clipDownloadUrl(item);
 
             return (
-              <div
+              <article
                 key={key}
-                onClick={() => toggleSelect(key)}
-                className={`bg-surface-2 border-2 rounded-xl overflow-hidden flex flex-col cursor-pointer transition-colors ${
+                aria-label={item.title || "Clip"}
+                className={`bg-surface-2 border-2 rounded-xl overflow-hidden flex flex-col transition-colors ${
                   isSelected ? "border-primary-500" : "border-line"
                 }`}
               >
@@ -225,7 +234,7 @@ export function InboxPage() {
                       onClick={(e: React.MouseEvent) => {
                         e.stopPropagation();
                         navigate(
-                          `/app/studio?job=${encodeURIComponent(item.jobId)}`,
+                          `/app/studio?job=${encodeURIComponent(item.jobId)}&clip=${encodeURIComponent(item.clipId)}`,
                         );
                       }}
                       className="px-2.5 py-1 bg-surface-1/90 border border-line rounded-md text-primary-400 text-xs font-medium hover:bg-primary-500 hover:text-ink transition-colors"
@@ -258,6 +267,10 @@ export function InboxPage() {
 
                 <div className="p-4 flex flex-col flex-1 justify-between">
                   <div>
+                    <label className="mb-2 inline-flex items-center gap-2 text-xs text-fg-secondary">
+                      <input type="checkbox" aria-label={`Select ${item.title || "clip"}`} checked={isSelected} onChange={() => toggleSelect(key)} />
+                      Select clip
+                    </label>
                     <div className="flex items-center justify-between text-xs text-fg-secondary mb-1">
                       <span className="uppercase tracking-wider">
                         {item.creator ? `Creator: ${item.creator}` : "General"}
@@ -272,15 +285,12 @@ export function InboxPage() {
                     </h3>
                   </div>
 
-                  <div
-                    className="flex gap-2 mt-4"
-                    onClick={(e) => e.stopPropagation()}
-                  >
+                  <div className="flex gap-2 mt-4">
                     <button
                       type="button"
                       disabled={actionLoading === `${key}-reject`}
                       onClick={() =>
-                        void handleAction(item.jobId, item.start, "reject")
+                        void handleAction(item.jobId, item.clipId, "reject")
                       }
                       className="flex-1 py-2 px-3 bg-transparent border border-line rounded-md text-fg-secondary hover:border-line hover:text-danger text-xs font-medium disabled:opacity-50 transition-colors"
                     >
@@ -290,7 +300,7 @@ export function InboxPage() {
                       type="button"
                       disabled={actionLoading === `${key}-post`}
                       onClick={() =>
-                        void handleAction(item.jobId, item.start, "post")
+                        void handleAction(item.jobId, item.clipId, "post")
                       }
                       className="flex-1 py-2 px-3 bg-primary-400 border-none rounded-md text-ink hover:bg-primary-hover text-xs font-semibold disabled:opacity-50 transition-colors"
                     >

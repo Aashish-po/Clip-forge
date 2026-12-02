@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet, useBlocker, useLocation } from "react-router-dom";
 import {
   CalendarClock,
   ChevronDown,
@@ -18,6 +18,9 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useTheme } from "../lib/theme";
 import { apiFetch } from "../lib/api";
+import PageBoundary from "./PageBoundary";
+import Dialog from "./Dialog";
+import { useEditorDirty } from "../lib/useUnsavedChanges";
 import logoUrl from "../assets/logo-light.svg";
 import logoDark from "../assets/logo.svg";
 
@@ -48,7 +51,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
   {
     label: "Produce",
     items: [
-      { to: "/app/studio", label: "Editor", icon: Scissors },
+      { to: "/app/studio", label: "Editor & Styles", icon: Scissors },
       { to: "/app/autopilot", label: "Scheduler", icon: CalendarClock },
     ],
   },
@@ -67,12 +70,21 @@ export default function Layout() {
   const { theme, setTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [features, setFeatures] = useState<{ discover: boolean; campaigns: boolean } | null>(null);
+  const [features, setFeatures] = useState<{
+    discover: boolean;
+    campaigns: boolean;
+  } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const hasUnsavedChanges = useEditorDirty();
+  const blocker = useBlocker(hasUnsavedChanges);
+  const confirmDiscard = () => blocker.proceed();
+  const keepEditing = () => blocker.reset();
 
   useEffect(() => {
     let active = true;
-    apiFetch<{ features?: { discover?: boolean; campaigns?: boolean } }>("/api/status")
+    apiFetch<{ features?: { discover?: boolean; campaigns?: boolean } }>(
+      "/api/status",
+    )
       .then((status) => {
         if (active) {
           setFeatures({
@@ -84,7 +96,9 @@ export default function Layout() {
       .catch(() => {
         if (active) setFeatures({ discover: true, campaigns: true });
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
   const toggleTheme = () => setTheme(theme === "dark" ? "light" : "dark");
@@ -125,6 +139,9 @@ export default function Layout() {
 
   return (
     <div className="app">
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
       <aside
         className={`sidebar${drawerOpen ? " open" : ""}`}
         aria-label="Primary"
@@ -151,7 +168,12 @@ export default function Layout() {
                 <span className="nav-group-label">{group.label}</span>
                 {items.map(({ to, label, icon: Icon, end }) => (
                   <NavLink key={to} to={to} end={end} className="nav-link">
-                    <Icon size={18} strokeWidth={1.75} className="icon" aria-hidden="true" />
+                    <Icon
+                      size={18}
+                      strokeWidth={1.75}
+                      className="icon"
+                      aria-hidden="true"
+                    />
                     {label}
                   </NavLink>
                 ))}
@@ -231,7 +253,11 @@ export default function Layout() {
                   <a className="menu-item" role="menuitem" href="/admin">
                     Admin
                   </a>
-                  <a className="menu-item danger" role="menuitem" href="/logout">
+                  <a
+                    className="menu-item danger"
+                    role="menuitem"
+                    href="/logout"
+                  >
                     Sign out
                   </a>
                 </div>
@@ -240,10 +266,16 @@ export default function Layout() {
           </div>
         </header>
 
-        <main className="content">
-          <Outlet />
+        <main id="main-content" className="content" tabIndex={-1}>
+          <PageBoundary resetKey={pathname}>
+            <Outlet />
+          </PageBoundary>
         </main>
       </div>
+      {blocker.state === "blocked" && (
+        <Dialog title="Leave without saving?" description="Your clip or style edits have not been saved. Leave this workspace and lose those changes?"
+          cancelLabel="Keep editing" confirmLabel="Discard changes" destructive onCancel={keepEditing} onConfirm={confirmDiscard} />
+      )}
     </div>
   );
 }

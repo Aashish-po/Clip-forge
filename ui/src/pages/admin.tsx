@@ -186,7 +186,11 @@ export default function Admin() {
         />
 
         {error && (
-          <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
+          <div
+            className="notice error"
+            role="alert"
+            style={{ maxWidth: "none" }}
+          >
             {error}
           </div>
         )}
@@ -320,7 +324,10 @@ export default function Admin() {
               <div className="stack tight small secondary">
                 <p>
                   <span>Data Folder: </span>
-                  <span className="mono tiny" style={{ color: "var(--text-primary)" }}>
+                  <span
+                    className="mono tiny"
+                    style={{ color: "var(--text-primary)" }}
+                  >
                     {storageInfo.path || "Default"}
                   </span>
                 </p>

@@ -189,6 +189,7 @@ DATABASE_URL = (
 # a video that is meant to be still must not lose its clips. CLIPGRID_SKIP_STATIC=1 turns it on.
 # The threshold is the mean luma difference between frames: under it, nothing moved.
 SKIP_STATIC = env("CLIPGRID_SKIP_STATIC", "0") == "1"
+HQ_SOURCE = env("CLIPGRID_HQ_SOURCE", "0") == "1"
 STATIC_THRESHOLD = float(env("CLIPGRID_STATIC_THRESHOLD", "0.4"))
 STATIC_MIN_SECONDS = float(env("CLIPGRID_STATIC_MIN_SECONDS", "6"))
 # How long one AI answer may take on a live stream. It is short on purpose: while the AI thinks, the

@@ -45,6 +45,7 @@ from . import (
     skip_ad,
     stages,
     transcribe,
+    templates,
     usage,
 )  # noqa: E402
 import sqlalchemy as sa
@@ -1045,6 +1046,77 @@ def change_password(
 # ================================================================ app status
 
 
+def _tpl_err(e: Exception) -> None:
+    if isinstance(e, KeyError):
+        raise HTTPException(404, "No such style") from e
+    if isinstance(e, ValueError):
+        raise HTTPException(400, str(e)) from e
+
+
+@fastapi_app.get("/api/templates")
+def list_templates() -> dict[str, Any]:
+    return templates.all_templates()
+
+
+@fastapi_app.post("/api/templates")
+def create_template(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _throttle(f"template_post:{ctx.uid()}", 60, 600)
+    try:
+        templates.add(str(body.get("name", "")), body.get("look"))
+        jobs.restyle()
+        return templates.all_templates()
+    except (KeyError, ValueError) as e:
+        _tpl_err(e)
+        raise
+
+
+@fastapi_app.put("/api/templates/{tid}")
+def edit_template(tid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _throttle(f"template_put:{ctx.uid()}", 120, 600)
+    try:
+        templates.edit(tid, str(body.get("name", "")), body.get("look"))
+        jobs.restyle()
+        return templates.all_templates()
+    except (KeyError, ValueError) as e:
+        _tpl_err(e)
+        raise
+
+
+@fastapi_app.delete("/api/templates/{tid}")
+def delete_template(tid: str) -> dict[str, Any]:
+    try:
+        templates.drop(tid)
+        jobs.restyle()
+        return templates.all_templates()
+    except (KeyError, ValueError) as e:
+        _tpl_err(e)
+        raise
+
+
+@fastapi_app.post("/api/templates/{tid}/default")
+def default_template(tid: str) -> dict[str, Any]:
+    try:
+        return templates.set_default(tid)
+    except (KeyError, ValueError) as e:
+        _tpl_err(e)
+        raise
+
+
+@fastapi_app.get("/fonts/{name}")
+def template_font(name: str) -> FileResponse:
+    allowed = set(templates.FONTS.values())
+    if name not in allowed:
+        raise HTTPException(404, "No such font")
+    path = Path(__file__).resolve().parent / "fonts" / name
+    if not path.is_file():
+        raise HTTPException(404, "No such font")
+    return FileResponse(
+        path,
+        media_type="font/ttf",
+        headers={"Cache-Control": "public, max-age=2592000"},
+    )
+
+
 @fastapi_app.get("/api/status")
 def status(request: Request) -> JSONResponse:
     from . import notices, updates
@@ -1241,7 +1313,16 @@ def _clip_or_404(job: Any, cid: str) -> Any:
 
 # The look of one clip: its style, layout, captions, big text and trim. Sent by the editor.
 # Changing only the post text saves on its own; changing the look makes the clip again.
-_LOOK_KEYS = ("style", "layout", "captions", "hook", "start", "end")
+_LOOK_KEYS = (
+    "style",
+    "layout",
+    "captions",
+    "hook",
+    "start",
+    "end",
+    "look",
+    "template",
+)
 _TEXT_KEYS = ("title", "description", "hashtags")
 
 
@@ -2477,29 +2558,7 @@ async def test_webhook(
         raise HTTPException(422, f"Failed to send webhook: {str(e)}")
 
 
-# ================================================================ rerender / clip_text / clip_write
-
-
-def rerender(job_id: str, clip_id: str, options: dict[str, Any]) -> dict[str, Any]:
-    """Rerender a clip with new options."""
-    job = jobs.get(job_id)
-    if not job:
-        raise HTTPException(404, "No such job")
-    clip = next((c for c in job["clips"] if c["id"] == clip_id), None)
-    if not clip:
-        raise HTTPException(404, "No such clip")
-    if "captions" in options and type(options["captions"]) is not bool:
-        raise HTTPException(400, "Invalid captions preference")
-    for k, v in options.items():
-        if k == "hashtags":
-            clip["hashtags"] = jobs.clean_hashtags(v)
-        else:
-            clip[k] = v
-    jobs.save(job)
-    stages.forget(jobs.job_dir(job["id"]), f"render:{clip['id']}")
-    jobs._q.put(("clip", job["id"], clip["id"]), user=job["user"])
-    res: dict[str, Any] = jobs.public(job)
-    return res
+# ================================================================ clip_text / clip_write
 
 
 def new_creator(data: dict[str, Any]) -> dict[str, Any]:
@@ -2511,6 +2570,32 @@ def new_creator(data: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(400, "Invalid captions preference")
     res: dict[str, Any] = creators.create(data)
     return res
+
+
+def rerender(job_id: str, clip_id: str, options: dict[str, Any]) -> dict[str, Any]:
+    """Rerender a clip after validating all supported look changes."""
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "No such job")
+    clip = next((c for c in job["clips"] if c["id"] == clip_id), None)
+    if not clip:
+        raise HTTPException(404, "No such clip")
+    if "captions" in options and type(options["captions"]) is not bool:
+        raise HTTPException(400, "Captions must be on or off.")
+    allowed = set(_LOOK_KEYS) | set(_TEXT_KEYS)
+    unknown = set(options) - allowed
+    if unknown:
+        raise HTTPException(400, "Unknown clip setting.")
+    text = {key: options[key] for key in _TEXT_KEYS if key in options}
+    look = {key: options[key] for key in _LOOK_KEYS if key in options}
+    try:
+        if text:
+            jobs.save_post_text(job, clip, text)
+        if look:
+            jobs.request_render(job_id, clip_id, look)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return jobs.public(job)
 
 
 def clip_text(job_id: str, clip_id: str, options: dict[str, Any]) -> dict[str, bool]:

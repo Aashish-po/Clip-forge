@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import copy
 import json
 import math
 import os
@@ -34,6 +35,7 @@ from . import (
     roman,
     safe,
     transcribe,
+    templates,
     usage,
 )
 
@@ -161,6 +163,8 @@ DEFAULTS = {
     "range_start": None,
     "range_end": None,
     "captions": True,
+    "template": "bounce",
+    "look": copy.deepcopy(templates.DEFAULT_LOOK),
     "hook_text": "",
     "description_text": "",
     "lang": "en",
@@ -179,6 +183,15 @@ def clean_options(options: Any) -> dict[str, Any]:
     """Only known settings, each inside its allowed range. Raises ValueError on nonsense."""
     out: dict[str, Any] = {}
     for k, v in (options if isinstance(options, dict) else {}).items():
+        if k == "look":
+            out[k] = templates.clean_look(v)
+            continue
+        if k == "template":
+            if isinstance(v, str) and templates.get(v) is not None:
+                out[k] = v
+            else:
+                out[k] = "bounce"
+            continue
         if k == "captions":
             if not isinstance(v, bool):
                 raise ValueError("Captions must be on or off.")
@@ -365,6 +378,13 @@ def _load_file(f: Path, uid: str) -> None:
     buffered = job.get("kind") == "live" and any((f.parent / "buffer").glob("*.ts"))
     for c in job.get("clips", []):
         c.setdefault("captions", job["options"]["captions"])
+        if "look" not in c:
+            c["look"] = templates.for_legacy(
+                str(c.get("style", job["options"].get("style", "bounce"))),
+                str(c.get("layout", job["options"].get("layout", "blur"))),
+                str(c.get("hook", "")),
+            )
+            c.setdefault("template", str(c.get("style", "bounce")))
         if c.get("src"):
             c["src"] = _remap(c["src"], f.parent / "clips")
         if c.get("status") in ("rendering", "queued"):
@@ -409,6 +429,31 @@ def all_jobs() -> list[Any]:
     """Every user's jobs. Only for background work; never send this to a browser."""
     with _lock:
         return list(_jobs.values())
+
+
+def restyle() -> int:
+    """Apply the account default or named template to clips that are still queued."""
+    uid = ctx.uid()
+    count = 0
+    with _lock:
+        jobs = [job for job in _jobs.values() if job.get("user") == uid]
+    for job in jobs:
+        changed = False
+        for clip in job.get("clips", []):
+            if clip.get("status") != "queued":
+                continue
+            tid = clip.get("template")
+            look = templates.pick(tid)
+            clip["look"] = copy.deepcopy(look)
+            clip["template"] = tid or "bounce"
+            clip["layout"] = look["layout"]
+            clip["captions"] = look["cap"]["show"]
+            changed = True
+            count += 1
+        if changed:
+            save(job)
+    ctx.bump(uid)
+    return count
 
 
 def list_jobs() -> list[Any]:
@@ -486,6 +531,12 @@ def create(
             None,
         )
     opts = {**base, **clean_options(options)}
+    opts["template"] = str(opts.get("template") or "bounce")
+    opts["look"] = copy.deepcopy(
+        templates.pick(opts["template"])
+        if not options.get("look")
+        else templates.clean_look(options["look"])
+    )
     if c and str(c.get("campaign_use") or "") in c.get("campaign_keys", []):
         from . import campaigns
 
@@ -566,7 +617,7 @@ def delete(jid: str) -> bool:
 def request_render(jid: str, cid: str, changes: dict[str, Any]) -> None:
     job = _jobs[jid]
     clip = next(c for c in job["clips"] if c["id"] == cid)
-    new = dict(clip)
+    new = copy.deepcopy(dict(clip))
     if "captions" in changes:
         new.update(clean_options({"captions": changes["captions"]}))
     for k in ("start", "end"):
@@ -584,11 +635,20 @@ def request_render(jid: str, cid: str, changes: dict[str, Any]) -> None:
         raise ValueError("Those times aren't valid.")
     if not 3 <= new["end"] - new["start"] <= 180:
         raise ValueError("A clip can be 3 to 180 seconds long.")
-    for k in ("hook", "title", "description", "style", "layout"):
+    for k in ("hook", "title", "description", "style", "layout", "template"):
         if k in changes:
             new[k] = str(changes[k])[
-                : {"hook": 60, "title": 100, "description": 2000}.get(k, 20)
+                : {"hook": 60, "title": 100, "description": 2000, "template": 40}.get(
+                    k, 20
+                )
             ]
+    if "look" in changes:
+        new["look"] = templates.clean_look(changes["look"])
+        new["layout"] = new["look"]["layout"]
+        new["captions"] = new["look"]["cap"]["show"]
+    elif "template" in changes:
+        new["template"] = str(changes["template"])
+        new["look"] = templates.pick(new["template"])
     if "hashtags" in changes:
         new["hashtags"] = clean_hashtags(changes["hashtags"])
     if new.get("style") not in render.STYLES:
@@ -694,11 +754,13 @@ def render_one(job: dict[str, Any], clip: dict[str, Any], words: Any) -> None:
         src = Path(clip["src"]) if clip.get("src") else Path(job["source_path"])
         if not clip.get("src"):
             clip["end"] = min(clip["end"], job["duration"])
-        local = dict(
-            clip,
-            start=clip["start"] - off,
-            end=clip["end"] - off,
-            hook=roman.to_roman(clip.get("hook") or ""),
+        local = copy.deepcopy(
+            dict(
+                clip,
+                start=clip["start"] - off,
+                end=clip["end"] - off,
+                hook=roman.to_roman(clip.get("hook") or ""),
+            )
         )
         near = (
             _caption_words(job, clip, words, off) if clip.get("captions", True) else []
@@ -994,7 +1056,9 @@ def _run_job(job: dict[str, Any]) -> None:
 
             h = hashlib.sha256(
                 (
-                    str(job.get("source")) + job.get("stage", "") + str(job.get("options"))
+                    str(job.get("source"))
+                    + job.get("stage", "")
+                    + str(job.get("options"))
                 ).encode()
             ).hexdigest()[:64]
             cache_key = h
@@ -1343,6 +1407,8 @@ def _run_job(job: dict[str, Any]) -> None:
                 style=o["style"],
                 layout=o["layout"],
                 captions=o.get("captions", True),
+                template=o.get("template", "bounce"),
+                look=copy.deepcopy(o.get("look", templates.DEFAULT_LOOK)),
                 status="queued",
                 version=0,
             )

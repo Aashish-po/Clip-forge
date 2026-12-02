@@ -41,6 +41,7 @@ export default function AutopilotPage() {
   const [scheduledItems, setScheduledItems] = useState<ScheduledItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [newItem, setNewItem] = useState<Omit<ScheduledItem, "id" | "status">>({
     title: "",
@@ -54,8 +55,13 @@ export default function AutopilotPage() {
       const res = await apiFetch<ScheduledItem[]>("/api/schedule");
       setScheduledItems(Array.isArray(res) ? res : []);
       setErrorMessage("");
+      setLoadError("");
     } catch (err: unknown) {
-      console.error("Failed to load scheduled items", err);
+      setLoadError(
+        err instanceof Error
+          ? `Could not load scheduled posts: ${err.message}. Reload to try again.`
+          : "Could not load scheduled posts. Reload to try again.",
+      );
     } finally {
       setLoading(false);
     }
@@ -160,15 +166,20 @@ export default function AutopilotPage() {
         </button>
       </div>
 
-      {errorMessage && !showScheduleModal && (
+      {(errorMessage || loadError) && !showScheduleModal && (
         <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
-          {errorMessage}
+          {errorMessage || loadError}
         </div>
       )}
 
       <div className="card stack">
         <h3 className="card-title">Content Calendar</h3>
-        {sortedDates.length === 0 ? (
+        {loadError && sortedDates.length === 0 ? (
+          <p className="muted small">
+            The calendar could not be refreshed. Resolve the error above to see
+            your latest scheduled posts.
+          </p>
+        ) : sortedDates.length === 0 ? (
           <div className="empty">
             <h4>No scheduled posts</h4>
             <p className="muted small">

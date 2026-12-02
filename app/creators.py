@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from . import config, ctx
+from . import config, ctx, templates
 
 
 def _root() -> Path:
@@ -58,6 +58,8 @@ DEFAULTS: dict[str, Any] = {
     "campaign_use": "",
     "channels": {},
     "lang": "en",
+    "template": "bounce",
+    "look": copy.deepcopy(templates.DEFAULT_LOOK),
 }  # the language this creator speaks: picks the speech model, for live recordings too
 PLATFORMS = ("youtube", "twitch", "kick")
 
@@ -127,6 +129,13 @@ def _fix(c: dict[str, Any]) -> dict[str, Any]:
     c["campaign_keys"] = keys
     campaign_use = str(c.get("campaign_use") or "")
     c["campaign_use"] = campaign_use if campaign_use in keys else ""
+    if not isinstance(c.get("look"), Mapping):
+        c["look"] = templates.for_legacy(
+            str(c.get("style", DEFAULTS["style"])),
+            str(c.get("layout", DEFAULTS["layout"])),
+            str(c.get("hook_text") or ""),
+        )
+        c["template"] = str(c.get("template") or c.get("style") or "bounce")
     return c
 
 

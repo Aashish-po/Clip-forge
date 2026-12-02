@@ -14,6 +14,7 @@ export default defineConfig({
     proxy: {
       "/api": target,
       "/media": target,
+      "/fonts": target,
       "/oauth": target,
     },
   },

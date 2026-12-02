@@ -98,7 +98,11 @@ export default function Signup() {
           </div>
 
           {error && (
-            <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
+            <div
+              className="notice error"
+              role="alert"
+              style={{ maxWidth: "none" }}
+            >
               {error}
             </div>
           )}

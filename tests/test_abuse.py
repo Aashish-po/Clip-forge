@@ -18,8 +18,8 @@ def check(name, got, want):
         fails.append(name)
 
 
-c = httpx.Client(base_url=BASE, timeout=60)
-anon = httpx.Client(base_url=BASE, timeout=60)
+c = httpx.Client(base_url=BASE + "/", timeout=60)
+anon = httpx.Client(base_url=BASE + "/", timeout=60)
 r = c.post(
     "/api/auth/signup",
     json={"email": EMAIL, "password": "test-pass-123", "name": "Zed"},

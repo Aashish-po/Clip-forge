@@ -8,11 +8,13 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import pytest
 from fastapi.testclient import TestClient
 
 import app.server as srv
-from app import ai, auth, config, db
+from app import ai, auth, config, db, jobs, live, posting, render, skip_ad, updates
 
 
 @pytest.fixture()
@@ -45,14 +47,26 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(auth, "local_user", lambda: admin_user)
     monkeypatch.setattr(auth, "is_verified", lambda _uid: True)
     monkeypatch.setattr(auth, "throttle", lambda *a, **kw: None)
+    # Gate resolves the signed-in user from the session cookie via auth.user_for,
+    # not from auth.local_user. Mock it so Gate sees an authenticated admin user.
+    monkeypatch.setattr(auth, "user_for", lambda token, fresh=False: admin_user)
 
     # Prevent background threads/DB init during lifespan
     monkeypatch.setattr(db, "init", lambda: None)
+    monkeypatch.setattr(jobs, "start", lambda: None)
+    monkeypatch.setattr(live, "start", lambda: None)
+    monkeypatch.setattr(posting, "start", lambda: None)
+    monkeypatch.setattr(render, "install_fonts", lambda: None)
+    monkeypatch.setattr(skip_ad, "ensure", lambda: False)
+    monkeypatch.setattr(updates, "start", lambda: None)
 
     # Initialize ai module with clean state
     ai._saved = {"at": None, "data": {}}
 
     with TestClient(srv.app, base_url="http://testserver") as c:
+        # Give the client a session cookie so Gate's auth.user_for path is taken
+        # (Gate short-circuits to None when there is no cookie).
+        c.cookies.set(auth.COOKIE, "fake-session-token")
         yield c
 
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Video } from "lucide-react";
 import { apiFetch } from "../lib/api";
 import {
@@ -21,7 +21,39 @@ interface FilterState {
   tag: string;
 }
 
+const STATUS_FILTERS = new Set<StatusFilter>([
+  "all",
+  "draft",
+  "ready",
+  "scheduled",
+  "published",
+]);
+const SOURCE_FILTERS = new Set<SourceFilter>([
+  "all",
+  "youtube",
+  "twitch",
+  "kick",
+]);
+const RATIO_FILTERS = new Set<RatioFilter>(["all", "9:16", "1:1"]);
+const TAG_FILTERS = new Set([
+  "all",
+  "viral",
+  "energy",
+  "funny",
+  "tutorial",
+  "highlight",
+]);
+
+function parseFilter<T extends string>(
+  value: string | null,
+  allowed: Set<T>,
+  fallback: T,
+): T {
+  return value && allowed.has(value as T) ? (value as T) : fallback;
+}
+
 interface RawClip {
+  id: string;
   start: number;
   end: number;
   file?: string;
@@ -53,12 +85,15 @@ interface LibraryClip extends ClipItem {
 export default function LibraryPage() {
   const [clips, setClips] = useState<LibraryClip[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState<FilterState>({
-    status: "all",
-    source: "all",
-    ratio: "all",
-    tag: "all",
-  });
+  const [loadError, setLoadError] = useState("");
+  const [unaddressableCount, setUnaddressableCount] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filters: FilterState = {
+    status: parseFilter(searchParams.get("status"), STATUS_FILTERS, "all"),
+    source: parseFilter(searchParams.get("source"), SOURCE_FILTERS, "all"),
+    ratio: parseFilter(searchParams.get("ratio"), RATIO_FILTERS, "all"),
+    tag: parseFilter(searchParams.get("tag"), TAG_FILTERS, "all"),
+  };
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
@@ -69,11 +104,18 @@ export default function LibraryPage() {
     try {
       const jobs = await apiFetch<RawJob[]>("/api/jobs");
       const allClips: LibraryClip[] = [];
+      let missingIdentity = 0;
       for (const job of Array.isArray(jobs) ? jobs : []) {
         for (const clip of job.clips ?? []) {
+          if (!clip.id) {
+            missingIdentity += 1;
+            continue;
+          }
           allClips.push({
             jobId: job.id,
+            clipId: clip.id,
             clip: {
+              id: clip.id,
               start: clip.start,
               end: clip.end,
               file: clip.file,
@@ -96,8 +138,12 @@ export default function LibraryPage() {
         }
       }
       setClips(allClips);
+      setUnaddressableCount(missingIdentity);
+      setLoadError("");
     } catch (err: unknown) {
-      console.error("Failed to load library clips", err);
+      setLoadError(
+        err instanceof Error ? err.message : "Could not load library clips.",
+      );
     } finally {
       setLoading(false);
     }
@@ -110,6 +156,33 @@ export default function LibraryPage() {
     }, 5000);
     return () => clearInterval(interval);
   }, [loadData]);
+
+  const updateFilter = <K extends keyof FilterState>(
+    key: K,
+    value: FilterState[K],
+  ) => {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value === "all") next.delete(key);
+        else next.set(key, value);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  const resetFilters = () => {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const key of ["status", "source", "ratio", "tag"])
+          next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   const applyFilter = (item: LibraryClip): boolean => {
     if (filters.status !== "all") {
@@ -143,16 +216,16 @@ export default function LibraryPage() {
 
   const handleAction = async (
     jobId: string,
-    start: number,
+    clipId: string,
     action: "reject" | "post",
   ) => {
-    const key = clipKey(jobId, start);
+    const key = clipKey(jobId, clipId);
     setActionLoading(`${key}-${action}`);
     setErrorMsg("");
     setStatusMsg("");
     try {
       await apiFetch(
-        `/api/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(String(start))}/${action}`,
+        `/api/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/${action}`,
         { method: "POST" },
       );
       setSelectedIds((prev) => prev.filter((id) => id !== key));
@@ -174,11 +247,11 @@ export default function LibraryPage() {
     setStatusMsg("");
     try {
       const targets = clips.filter((c) =>
-        selectedIds.includes(clipKey(c.jobId, c.start)),
+        selectedIds.includes(clipKey(c.jobId, c.clipId)),
       );
       for (const item of targets) {
         await apiFetch(
-          `/api/jobs/${encodeURIComponent(item.jobId)}/clips/${encodeURIComponent(String(item.start))}/${action}`,
+          `/api/jobs/${encodeURIComponent(item.jobId)}/clips/${encodeURIComponent(item.clipId)}/${action}`,
           { method: "POST" },
         );
       }
@@ -198,7 +271,7 @@ export default function LibraryPage() {
 
   const handleShare = async (e: React.MouseEvent, item: LibraryClip) => {
     e.stopPropagation();
-    const shareUrl = `${window.location.origin}/app/studio?job=${encodeURIComponent(item.jobId)}`;
+    const shareUrl = `${window.location.origin}/app/studio?job=${encodeURIComponent(item.jobId)}&clip=${encodeURIComponent(item.clipId)}`;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -219,12 +292,12 @@ export default function LibraryPage() {
     }
   };
 
-  const resetFilters = () => {
-    setFilters({ status: "all", source: "all", ratio: "all", tag: "all" });
-  };
-
   if (loading) {
-    return <div className="page muted small">Loading library…</div>;
+    return (
+      <div className="page muted small" role="status">
+        Loading library…
+      </div>
+    );
   }
 
   return (
@@ -246,14 +319,17 @@ export default function LibraryPage() {
       <section className="card">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <div>
-            <p className="small muted mb-1">Status</p>
+            <label
+              htmlFor="library-filter-status"
+              className="small muted mb-1 block"
+            >
+              Status
+            </label>
             <select
+              id="library-filter-status"
               value={filters.status}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                setFilters((f) => ({
-                  ...f,
-                  status: e.target.value as StatusFilter,
-                }))
+                updateFilter("status", e.target.value as StatusFilter)
               }
               className="input"
             >
@@ -265,14 +341,17 @@ export default function LibraryPage() {
             </select>
           </div>
           <div>
-            <p className="small muted mb-1">Source</p>
+            <label
+              htmlFor="library-filter-source"
+              className="small muted mb-1 block"
+            >
+              Source
+            </label>
             <select
+              id="library-filter-source"
               value={filters.source}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                setFilters((f) => ({
-                  ...f,
-                  source: e.target.value as SourceFilter,
-                }))
+                updateFilter("source", e.target.value as SourceFilter)
               }
               className="input"
             >
@@ -283,14 +362,17 @@ export default function LibraryPage() {
             </select>
           </div>
           <div>
-            <p className="small muted mb-1">Ratio</p>
+            <label
+              htmlFor="library-filter-ratio"
+              className="small muted mb-1 block"
+            >
+              Ratio
+            </label>
             <select
+              id="library-filter-ratio"
               value={filters.ratio}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                setFilters((f) => ({
-                  ...f,
-                  ratio: e.target.value as RatioFilter,
-                }))
+                updateFilter("ratio", e.target.value as RatioFilter)
               }
               className="input"
             >
@@ -300,11 +382,17 @@ export default function LibraryPage() {
             </select>
           </div>
           <div>
-            <p className="small muted mb-1">Tags</p>
+            <label
+              htmlFor="library-filter-tag"
+              className="small muted mb-1 block"
+            >
+              Tags
+            </label>
             <select
+              id="library-filter-tag"
               value={filters.tag}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                setFilters((f) => ({ ...f, tag: e.target.value }))
+                updateFilter("tag", e.target.value)
               }
               className="input"
             >
@@ -319,6 +407,32 @@ export default function LibraryPage() {
         </div>
       </section>
 
+      {unaddressableCount > 0 && (
+        <div className="notice error" role="status">
+          {unaddressableCount} clip
+          {unaddressableCount === 1 ? " was" : "s were"} omitted because a
+          stable clip ID is missing.
+        </div>
+      )}
+      {loadError && (
+        <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
+          <p>
+            {clips.length
+              ? `Could not refresh the library: ${loadError}`
+              : `Could not load library: ${loadError}`}
+          </p>
+          <button
+            type="button"
+            className="btn-secondary mt-2"
+            onClick={() => {
+              setLoading(true);
+              void loadData();
+            }}
+          >
+            Retry library
+          </button>
+        </div>
+      )}
       {errorMsg && (
         <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
           {errorMsg}
@@ -332,11 +446,16 @@ export default function LibraryPage() {
       )}
 
       <section className="card" style={{ padding: 0, overflow: "hidden" }}>
-        {visibleClips.length === 0 ? (
+        {visibleClips.length === 0 && loadError ? null : visibleClips.length ===
+          0 ? (
           <div className="p-6">
             <EmptyState
               icon={<Video size={20} />}
-              title="No clips found"
+              title={
+                clips.length === 0
+                  ? "No clips yet"
+                  : "No clips match these filters"
+              }
               action={
                 <button
                   type="button"
@@ -347,14 +466,15 @@ export default function LibraryPage() {
                 </button>
               }
             >
-              No clips match your filter criteria. Try adjusting the filters
-              above or check back later for new clips from your streams.
+              {clips.length === 0
+                ? "Generated clips will appear here."
+                : "Try changing or resetting the filters above."}
             </EmptyState>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 p-5 pb-24">
             {visibleClips.map((item) => {
-              const key = clipKey(item.jobId, item.start);
+              const key = clipKey(item.jobId, item.clipId);
               const isSelected = selectedIds.includes(key);
               const durationSec = Math.round(
                 item.duration || item.end - item.start,
@@ -365,10 +485,10 @@ export default function LibraryPage() {
               const downloadUrl = clipDownloadUrl(item);
 
               return (
-                <div
+                <article
                   key={key}
-                  onClick={() => toggleSelect(key)}
-                  className={`bg-bg border-2 rounded-xl overflow-hidden flex flex-col cursor-pointer transition-colors ${
+                  aria-label={item.title || "Clip"}
+                  className={`bg-bg border-2 rounded-xl overflow-hidden flex flex-col transition-colors ${
                     isSelected ? "border-primary-500" : "border-line"
                   }`}
                 >
@@ -387,7 +507,7 @@ export default function LibraryPage() {
                         onClick={(e: React.MouseEvent) => {
                           e.stopPropagation();
                           navigate(
-                            `/app/studio?job=${encodeURIComponent(item.jobId)}`,
+                            `/app/studio?job=${encodeURIComponent(item.jobId)}&clip=${encodeURIComponent(item.clipId)}`,
                           );
                         }}
                         className="px-2.5 py-1 bg-surface-1/90 border border-line rounded-md text-primary-400 text-xs font-medium hover:bg-primary-500 hover:text-ink transition-colors"
@@ -420,6 +540,15 @@ export default function LibraryPage() {
 
                   <div className="p-4 flex flex-col flex-1 justify-between">
                     <div>
+                      <label className="mb-2 inline-flex items-center gap-2 text-xs text-fg-secondary">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${item.title || "clip"}`}
+                          checked={isSelected}
+                          onChange={() => toggleSelect(key)}
+                        />
+                        Select clip
+                      </label>
                       <div className="flex items-center justify-between text-xs text-fg-muted mb-1">
                         <span className="uppercase tracking-wider">
                           {item.creator
@@ -436,15 +565,12 @@ export default function LibraryPage() {
                       </h3>
                     </div>
 
-                    <div
-                      className="flex gap-2 mt-4"
-                      onClick={(e: React.MouseEvent) => e.stopPropagation()}
-                    >
+                    <div className="flex gap-2 mt-4">
                       <button
                         type="button"
                         disabled={actionLoading === `${key}-reject`}
                         onClick={() =>
-                          void handleAction(item.jobId, item.start, "reject")
+                          void handleAction(item.jobId, item.clipId, "reject")
                         }
                         className="btn-secondary flex-1"
                         style={{
@@ -458,7 +584,7 @@ export default function LibraryPage() {
                         type="button"
                         disabled={actionLoading === `${key}-post`}
                         onClick={() =>
-                          void handleAction(item.jobId, item.start, "post")
+                          void handleAction(item.jobId, item.clipId, "post")
                         }
                         className="btn-primary flex-1"
                         style={{
@@ -470,7 +596,7 @@ export default function LibraryPage() {
                       </button>
                     </div>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>

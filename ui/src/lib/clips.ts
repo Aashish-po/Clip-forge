@@ -1,6 +1,8 @@
 export interface ClipItem {
   jobId: string;
+  clipId: string;
   clip: {
+    id: string;
     start: number;
     end: number;
     file?: string;
@@ -19,8 +21,8 @@ export interface ClipItem {
   end: number;
 }
 
-export const clipKey = (jobId: string, start: number): string =>
-  `${jobId}-${start}`;
+export const clipKey = (jobId: string, clipId: string): string =>
+  JSON.stringify([jobId, clipId]);
 
 export const formatDuration = (secs: number): string => {
   const m = Math.floor(secs / 60);

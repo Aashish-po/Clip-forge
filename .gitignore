@@ -73,6 +73,7 @@ claude/
 *.swp
 *.swo
 *~
+docs/
 
 # OS Generated Files
 .DS_Store
