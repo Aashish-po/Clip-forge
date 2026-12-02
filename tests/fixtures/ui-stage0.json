@@ -1,0 +1,258 @@
+{
+  "schemaVersion": 1,
+  "description": "Synthetic Stage 0 fixture specification. It is not installed into application storage and contains no credentials or real media.",
+  "clock": {
+    "now": "2026-12-02T12:00:00Z",
+    "displayTimeZone": "Asia/Katmandu"
+  },
+  "users": [
+    {
+      "id": "fixture-user-a",
+      "name": "Fixture User A",
+      "role": "member"
+    },
+    {
+      "id": "fixture-user-b",
+      "name": "Fixture User B",
+      "role": "member"
+    }
+  ],
+  "creators": [
+    {
+      "id": "fixture-creator-a",
+      "ownerUserId": "fixture-user-a",
+      "name": "Fixture Creator A",
+      "sourceRights": "owned",
+      "autonomy": 1
+    },
+    {
+      "id": "fixture-creator-b",
+      "ownerUserId": "fixture-user-b",
+      "name": "Fixture Creator B",
+      "sourceRights": "authorized",
+      "autonomy": 1
+    }
+  ],
+  "accounts": [
+    {
+      "id": "fixture-account-a-youtube",
+      "ownerUserId": "fixture-user-a",
+      "platform": "youtube",
+      "connected": true,
+      "publishingAvailable": true,
+      "adapter": "stub"
+    },
+    {
+      "id": "fixture-account-a-tiktok",
+      "ownerUserId": "fixture-user-a",
+      "platform": "tiktok",
+      "connected": false,
+      "publishingAvailable": false,
+      "adapter": "stub"
+    },
+    {
+      "id": "fixture-account-b-instagram",
+      "ownerUserId": "fixture-user-b",
+      "platform": "instagram",
+      "connected": true,
+      "publishingAvailable": true,
+      "adapter": "stub"
+    }
+  ],
+  "jobs": [
+    {
+      "id": "fixture-job-a",
+      "ownerUserId": "fixture-user-a",
+      "creatorId": "fixture-creator-a",
+      "status": "live",
+      "duration": 120,
+      "clips": [
+        {
+          "id": "clip-a1",
+          "start": 10,
+          "end": 40,
+          "status": "done",
+          "version": 1,
+          "title": "First clip at ten seconds",
+          "file": "fixture-a1.mp4"
+        },
+        {
+          "id": "clip-a2",
+          "start": 10,
+          "end": 35,
+          "status": "done",
+          "version": 1,
+          "title": "Second clip at ten seconds",
+          "file": "fixture-a2.mp4"
+        },
+        {
+          "id": "clip-a3",
+          "start": 50,
+          "end": 80,
+          "status": "queued",
+          "version": 0,
+          "title": "Unfinished clip"
+        }
+      ]
+    },
+    {
+      "id": "fixture-job-b",
+      "ownerUserId": "fixture-user-b",
+      "creatorId": "fixture-creator-b",
+      "status": "done",
+      "duration": 90,
+      "clips": [
+        {
+          "id": "clip-b1",
+          "start": 20,
+          "end": 50,
+          "status": "done",
+          "version": 1,
+          "title": "Other user's clip",
+          "file": "fixture-b1.mp4"
+        }
+      ]
+    }
+  ],
+  "posts": [
+    {
+      "id": "9001",
+      "ownerUserId": "fixture-user-a",
+      "jobId": "fixture-job-a",
+      "clipId": "clip-a1",
+      "clipVersion": 1,
+      "accountId": "fixture-account-a-youtube",
+      "state": "scheduled",
+      "scheduledFor": "2026-12-02T13:00:00Z",
+      "idempotencyKey": "6a0147ab12d8762ed13e382bd399d3562345f7afa744c3b4bb0cbd98dea4e9b3"
+    },
+    {
+      "id": "9002",
+      "ownerUserId": "fixture-user-b",
+      "jobId": "fixture-job-b",
+      "clipId": "clip-b1",
+      "clipVersion": 1,
+      "accountId": "fixture-account-b-instagram",
+      "state": "published",
+      "scheduledFor": "2026-12-02T11:00:00Z",
+      "publishedAt": "2026-12-02T11:05:00Z",
+      "remoteId": "fixture-remote-post",
+      "idempotencyKey": "8346efe2ce77a60ab4a2fd516924969086a4f119fb18afde86cffc11c0dec7a0"
+    }
+  ],
+  "liveSessions": [
+    {
+      "id": "fixture-live-a",
+      "ownerUserId": "fixture-user-a",
+      "jobId": "fixture-job-a",
+      "state": "recording",
+      "elapsedSeconds": 120,
+      "bufferSeconds": 60,
+      "analysisEveryMin": 3,
+      "maxClipSeconds": 60,
+      "analysisEveryMinOptions": [
+        1,
+        3,
+        5,
+        10
+      ],
+      "source": "synthetic-buffer",
+      "manualRequests": []
+    }
+  ],
+  "media": {
+    "mode": "stub-or-generate-in-temporary-directory",
+    "filesArePlaceholders": true,
+    "externalRequestsAllowed": false
+  },
+  "scenarios": [
+    {
+      "id": "identity-same-start",
+      "expect": "clip-a1 and clip-a2 are different resources despite matching start times"
+    },
+    {
+      "id": "identity-trim",
+      "expect": "changing start/end of clip-a1 preserves its ID, selection, and deep link"
+    },
+    {
+      "id": "owner-isolation",
+      "actor": "fixture-user-b",
+      "resource": "fixture-job-a",
+      "expect": "404 without resource disclosure or mutation"
+    },
+    {
+      "id": "account-isolation",
+      "actor": "fixture-user-a",
+      "accountId": "fixture-account-b-instagram",
+      "expect": "404 and no posts created"
+    },
+    {
+      "id": "unfinished-clip",
+      "clipId": "clip-a3",
+      "expect": "409 CLIP_NOT_READY"
+    },
+    {
+      "id": "unavailable-account",
+      "accountId": "fixture-account-a-tiktok",
+      "expect": "409 ACCOUNT_UNAVAILABLE"
+    },
+    {
+      "id": "duplicate-post",
+      "postId": "9001",
+      "expect": "same delivery identity reuses the row and does not upload twice"
+    },
+    {
+      "id": "cancel-scheduled",
+      "postId": "9001",
+      "expect": "scheduled -> cancelled; repeat cancellation is idempotent"
+    },
+    {
+      "id": "cancel-published",
+      "actor": "fixture-user-b",
+      "postId": "9002",
+      "expect": "409 POST_NOT_CANCELLABLE"
+    },
+    {
+      "id": "cancel-race",
+      "postId": "9001",
+      "expect": "exactly one of cancel or worker claim wins; no false cancelled upload"
+    },
+    {
+      "id": "schedule-timezone",
+      "scheduledFor": "2026-12-02T18:45:00+05:45",
+      "expect": "persist as 2026-12-02T13:00:00Z"
+    },
+    {
+      "id": "live-valid-clip",
+      "jobId": "fixture-job-a",
+      "seconds": 30,
+      "expect": "202 accepted request; resulting clip appears only after processing"
+    },
+    {
+      "id": "live-too-long",
+      "jobId": "fixture-job-a",
+      "seconds": 61,
+      "expect": "422 INVALID_CLIP_DURATION with no queued request"
+    },
+    {
+      "id": "live-ended",
+      "variant": {
+        "liveState": "ended"
+      },
+      "expect": "409 LIVE_NOT_RECORDING"
+    },
+    {
+      "id": "version-conflict",
+      "clipId": "clip-a1",
+      "expectedClipVersion": 0,
+      "expect": "409 CLIP_VERSION_CONFLICT"
+    },
+    {
+      "id": "idempotency-scope",
+      "variant": {
+        "duplicateClipIdAcrossJobs": true
+      },
+      "expect": "delivery dedupe scope includes owning user/job identity when clip IDs are only job-scoped"
+    }
+  ]
+}
