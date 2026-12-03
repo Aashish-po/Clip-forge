@@ -4,7 +4,7 @@ numpy==2.2.6
 psycopg==3.3.9
 psycopg-binary==3.3.9
 python-multipart==0.0.32
-sherpa-onnx==2.0.1
+sherpa-onnx==2.0.3
 soundfile==0.14.0
 SQLAlchemy==2.1.9
 uvicorn==0.54.0
