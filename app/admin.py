@@ -14,7 +14,7 @@ import sys
 import time
 from collections import defaultdict
 from collections.abc import Sequence
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import sqlalchemy as sa
 
@@ -91,8 +91,9 @@ def overview() -> dict[str, Any]:
         for (created,) in c.execute(
             sa.select(u.created_at).where(u.created_at >= now - 31 * 86400)
         ):
-            if _day(created) in daily:
-                daily[_day(created)]["signups"] += 1
+            day = _day(cast(float, created))
+            if day in daily:
+                daily[day]["signups"] += 1
         # one grouped query, not every call of the month pulled into Python: each day is a [start, next start) window
         starts = [time.mktime(time.strptime(d, "%Y-%m-%d")) for d in days]
         windows = [
@@ -105,9 +106,10 @@ def overview() -> dict[str, Any]:
             .where(g.t >= starts[0])
             .group_by(sa.literal_column("1"))
         ):
-            if d in daily:
-                daily[d]["tokens"] += int(n_tok or 0)
-                daily[d]["calls"] += int(n_calls)  # noqa: E702
+            key = cast(str, d)
+            if key in daily:
+                daily[key]["tokens"] += int(cast(int, n_tok) or 0)
+                daily[key]["calls"] += int(cast(int, n_calls))
         by_purpose = [
             [r[0], r[1], int(r[2] or 0)]
             for r in c.execute(

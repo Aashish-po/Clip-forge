@@ -11,7 +11,7 @@ from unittest.mock import patch
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-jobsave-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
-from app import auth, ctx, db, jobs  # noqa: E402
+from app import auth, ctx, db, jobs
 
 db.init()
 fails = []
@@ -85,7 +85,7 @@ with ctx.as_user(u.id):
     )
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
-import shutil  # noqa: E402
+import shutil
 
 db.engine.dispose()
 shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 const uiRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(uiRoot, "dist");
 const pageCases = [
+  ["Landing", "/", "Turn long videos into short clips"],
   ["Dashboard", "/app", "Dashboard"],
   ["Inbox", "/app/inbox", "Inbox"],
   ["Library", "/app/library", "Library"],
@@ -19,7 +20,8 @@ const pageCases = [
   ["Discover", "/app/discover", "Live now"],
   ["Campaigns", "/app/campaigns", "Campaigns"],
   ["Studio", "/app/studio", "Editor & Styles"],
-  ["Autopilot", "/app/autopilot", "Autopilot"],
+  ["Scheduler", "/app/autopilot", "Scheduler"],
+  ["Scheduler", "/app/scheduler", "Scheduler"],
   ["Settings", "/app/settings", "Settings"],
   ["admin", "/admin", "Admin Panel"],
   ["Login", "/login"],
@@ -33,23 +35,20 @@ const pageCases = [
   ["NotFound", "/unknown", "404"],
 ];
 const redirectCases = [
-  ["Landing", "/", "/app"],
   ["Logout", "/logout", "/login"],
   [null, "/app/dashboard?ref=smoke#recent", "/app?ref=smoke#recent"],
-  [null, "/app/scheduler?ref=smoke", "/app/autopilot?ref=smoke"],
   [null, "/app/settings/apps?connected=youtube", "/app/settings?connected=youtube#apps-title"],
   ["Styles", "/app/styles", "/app/studio?tab=styles"],
   [null, "/app/styles?job=smoke-job&ref=old#preview", "/app/studio?job=smoke-job&ref=old&tab=styles#preview"],
 ];
-// The local-state Scheduler prototype is deliberately not a production page.
-// Remove this exception when retiring it, or replace it with a real route case.
-const unroutedPages = ["Scheduler"];
+// Keep the old in-memory Autopilot mock until the workflow cleanup gate is met.
+const unroutedPages = ["Autopilot"];
 const routedPages = [...new Set([...pageCases, ...redirectCases].map(([module]) => module).filter(Boolean))];
 const sourcePages = (await readdir(join(uiRoot, "src", "pages")))
   .filter((name) => name.endsWith(".tsx")).map((name) => name.slice(0, -4)).sort();
 assert.deepEqual(sourcePages, [...routedPages, ...unroutedPages].sort(),
   "Every page module must have browser route coverage or an explicit reason to remain unrouted.");
-console.log(`PASS page inventory: ${routedPages.length} routed modules; ${unroutedPages.join(", ")} prototype explicitly excluded`);
+console.log(`PASS page inventory: ${routedPages.length} routed modules; legacy module retained: ${unroutedPages.join(", ")}`);
 const browserPath = process.env.CHROMIUM_PATH || [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -75,7 +74,7 @@ const ai = { ready: false, has_key: false, provider: "custom", model: "", models
 const fixtures = {
   "/api/status": { features: { discover: true, campaigns: true }, ai, speech: { en: { state: "ready" } }, styles: {}, layouts: {} },
   "/api/jobs": [], "/api/inbox": { clips: [] }, "/api/sync": { v: "1" },
-  "/api/schedule": [], "/api/creators": [], "/api/ai": ai,
+  "/api/schedule": { items: [], nextCursor: null, capabilities: { platforms: [], accounts: [] } }, "/api/creators": [], "/api/ai": ai,
   "/api/apps": Object.fromEntries(["youtube", "instagram", "tiktok"].map((platform) => [platform, { ready: false, id_label: "Client ID", secret_label: "Client secret", id_hint: "", redirect: "/oauth/callback", https: false, from_dashboard: false }])),
   "/api/campaigns": { campaigns: [], source: "own", own: 0, public: false },
   "/api/discover/live": { streams: [], langs: { en: "English" }, notes: [] },
@@ -125,6 +124,50 @@ const server = createServer(async (req, res) => {
         job.clips[0] = { ...job.clips[0], ...body };
         data = job;
       }
+      if (path.endsWith("/post") && req.method === "POST") {
+        data = { deliveries: [], requestedCount: body.accountIds?.length ?? 0, createdCount: 1, replayedCount: 0, queuedCount: 1, pendingReviewCount: 0 };
+      }
+      if (path === "/api/schedule" && req.method === "POST") {
+        const item = {
+          id: "delivery-one",
+          jobId: body.jobId,
+          clipId: body.clipId,
+          clipVersion: body.expectedClipVersion,
+          accountId: body.accountIds[0],
+          platform: "youtube",
+          state: "scheduled",
+          scheduledFor: body.scheduledFor,
+          publishedAt: null,
+          decision: { allowed: true, code: "ALLOWED", message: "Ready to post." },
+          replayed: false,
+        };
+        fixtures[path] = { ...fixtures[path], items: [item] };
+        data = { items: [item], createdCount: 1, replayedCount: 0 };
+      }
+      if (path === "/api/schedule/delivery-review/approve" && req.method === "POST") {
+        const items = fixtures["/api/schedule"].items.map((item) =>
+          item.id === "delivery-review" ? { ...item, state: "scheduled" } : item,
+        );
+        fixtures["/api/schedule"] = { ...fixtures["/api/schedule"], items };
+        data = items.find((item) => item.id === "delivery-review");
+      }
+      if (path === "/api/schedule/delivery-one" && req.method === "PATCH") {
+        const items = fixtures["/api/schedule"].items.map((item) =>
+          item.id === "delivery-one" ? { ...item, scheduledFor: body.scheduledFor } : item,
+        );
+        fixtures["/api/schedule"] = { ...fixtures["/api/schedule"], items };
+        data = items.find((item) => item.id === "delivery-one");
+      }
+      if (path === "/api/schedule/delivery-one" && req.method === "DELETE") {
+        fixtures["/api/schedule"] = {
+          ...fixtures["/api/schedule"],
+          items: fixtures["/api/schedule"].items.map((item) =>
+            item.id === "delivery-one" ? { ...item, state: "cancelled" } : item,
+          ),
+        };
+        res.writeHead(204).end();
+        return;
+      }
       if (path === "/api/templates" && templatesUnavailable) {
         res.writeHead(503).end(JSON.stringify({ detail: "Styles are temporarily unavailable." }));
         return;
@@ -134,7 +177,7 @@ const server = createServer(async (req, res) => {
         const page = path.split("/").at(-1);
         data = { page, title: legalTitles[page], desc: "Test policy", contact: "Test contact", name: "ClipGrid", site: "http://localhost", law: "Test jurisdiction" };
       }
-      if (path === "/api/live/smoke-live/status") data = { elapsed: 120, buffer_sec: 120, level: [], chat: [], checks: 1, skipped: 0, tokens: 0, words: 0, verdicts: [{ t: 1, result: "clip", score: 90, clip_id: "smoke-clip" }], every_min: 3, pending_clips: 0, is_recording: true };
+      if (path === "/api/live/smoke-live/status") data = { jobId: "smoke-live", state: "recording", isRecording: true, observedAt: new Date().toISOString(), elapsedSeconds: 120, bufferSeconds: 120, analysisEveryMin: 3, pendingClips: 0, level: [], chat: [], checks: 1, skipped: 0, tokens: 0, words: 0, verdicts: [{ t: 1, result: "clip", score: 90, clip_id: "smoke-clip" }], manualRequests: [], limits: { maxClipSeconds: 60, analysisEveryMinOptions: [1, 3, 5, 10] } };
       if (data === undefined || (path === "/api/schedule" && scheduleUnavailable)) {
         res.statusCode = 404;
         data = { detail: "Not Found" };
@@ -251,11 +294,14 @@ try {
   };
   fixtures["/api/jobs/smoke-job"] = {
     id: "smoke-job", title: "Editor workflow fixture", duration: 90,
-    clips: [{ id: "clip-one", title: "A real test clip", hook: "Original hook", start: 10, end: 40, status: "done", file: "clip.mp4", template: "bounce", style: "bounce", layout: "blur", captions: true, look: structuredClone(sampleLook) }], transcript: [],
+    clips: [
+      { id: "clip-one", title: "A real test clip", hook: "Original hook", start: 10, end: 40, status: "done", file: "clip.mp4", template: "bounce", style: "bounce", layout: "blur", captions: true, look: structuredClone(sampleLook) },
+      { id: "clip-two", title: "Second test clip", hook: "Another hook", start: 10, end: 30, status: "done", file: "second.mp4", template: "bounce", style: "bounce", layout: "blur", captions: true, look: structuredClone(sampleLook) },
+    ], transcript: [],
   };
   fixtures["/api/jobs"] = [fixtures["/api/jobs/smoke-job"]];
   templatesUnavailable = true;
-  await navigate("/app/studio?job=smoke-job&tab=styles", "Editor & Styles");
+  await navigate("/app/studio?job=smoke-job&clip=clip-one&tab=styles", "Editor & Styles");
   await until("document.querySelector('#editor-panel-styles').innerText.includes('Styles are temporarily unavailable')", "style loading error");
   templatesUnavailable = false;
   await clickButton("Retry styles", "#editor-panel-styles");
@@ -316,20 +362,152 @@ try {
   await evaluate("document.querySelector('#editor-tab-styles').focus()");
   await pressKey("ArrowLeft", "ArrowLeft", 37);
   await until("document.activeElement?.id === 'editor-tab-clip' && !document.querySelector('#editor-panel-clip').hidden", "keyboard switches workspace tabs");
-  console.log("PASS merged Editor/Styles: retry, preserved drafts, create/edit/default/delete, keyboard tabs, and explicit clip rendering");
+  await fill("#clip-hook", "Unsaved selection test");
+  await evaluate("Array.from(document.querySelectorAll('#editor-panel-clip button')).find(button => button.textContent.trim() === 'Edit' && button.parentElement?.innerText.includes('Second test clip')).focus()");
+  await pressKey("Enter", "Enter", 13);
+  await until("document.querySelector('[role=dialog]') !== null", "clip selection guard");
+  await clickButton("Keep editing", "[role=dialog]");
+  assert.equal(await evaluate("new URLSearchParams(location.search).get('clip')"), "clip-one");
+  assert.equal(await evaluate("document.querySelector('#clip-hook').value"), "Unsaved selection test");
+  await fill("#clip-hook", "Unsaved navigation test");
+  await evaluate("document.querySelector('a.nav-link[href=\"/app/inbox\"]').click()");
+  await until("document.querySelector('[role=dialog]') !== null", "unsaved-change dialog");
+  await until("document.activeElement?.getAttribute('aria-label') === 'Close dialog'", "dialog initial focus");
+  await evaluate("Array.from(document.querySelector('[role=dialog]').querySelectorAll('button')).at(-1).focus()");
+  await pressKey("Tab", "Tab", 9);
+  assert.equal(await evaluate("document.activeElement?.getAttribute('aria-label')"), "Close dialog", "Dialog focus did not wrap to its first control.");
+  await pressKey("Escape", "Escape", 27);
+  await until("document.querySelector('[role=dialog]') === null && location.pathname === '/app/studio'", "Escape keeps the editor open");
+  await evaluate("document.querySelector('a.nav-link[href=\"/app/inbox\"]').click()");
+  await until("document.querySelector('[role=dialog]') !== null", "unsaved-change dialog reopens");
+  await clickButton("Keep editing", "[role=dialog]");
+  assert.equal(await evaluate("location.pathname"), "/app/studio");
+  await evaluate("document.querySelector('a.nav-link[href=\"/app/inbox\"]').click()");
+  await until("document.querySelector('[role=dialog]') !== null", "second unsaved-change prompt");
+  await clickButton("Discard changes", "[role=dialog]");
+  await until("location.pathname === '/app/inbox'", "confirmed editor navigation");
+  console.log("PASS Editor selection/navigation guards and dialog focus, Escape, and decision behavior");
   fixtures["/api/templates"] = emptyTemplates;
   fixtures["/api/jobs"] = [];
   delete fixtures["/api/jobs/smoke-job"];
 
+  const smokeAccount = {
+    id: "smoke-youtube",
+    platform: "youtube",
+    displayName: "Test channel",
+    publishingAvailable: true,
+    reason: "",
+  };
+  fixtures["/api/jobs/smoke-job"] = {
+    id: "smoke-job",
+    title: "Posting workflow fixture",
+    clips: [{ id: "clip-one", title: "Ready clip", start: 5, end: 25, status: "done", version: 7 }],
+  };
+  fixtures["/api/jobs"] = [fixtures["/api/jobs/smoke-job"]];
+  fixtures["/api/inbox"] = {
+    clips: [{
+      jobId: "smoke-job",
+      clipId: "clip-one",
+      clipVersion: 7,
+      clip: { id: "clip-one", title: "Ready clip", start: 5, end: 25, version: 7 },
+      title: "Ready clip",
+      score: 80,
+      duration: 20,
+      start: 5,
+      end: 25,
+    }],
+  };
+  fixtures["/api/schedule"] = {
+    items: [{
+      id: "delivery-review",
+      jobId: "smoke-job",
+      clipId: "clip-one",
+      clipVersion: 7,
+      accountId: "smoke-youtube",
+      platform: "youtube",
+      state: "pending_review",
+      scheduledFor: null,
+      publishedAt: null,
+      decision: { allowed: false, code: "REVIEW", message: "Approval required." },
+      replayed: false,
+    }],
+    nextCursor: null,
+    capabilities: {
+      platforms: [{ id: "youtube", label: "YouTube", enabled: true }],
+      accounts: [smokeAccount],
+    },
+  };
+  mutations.length = 0;
+  await navigate("/app/library?status=unsupported&source=youtube&ref=smoke", "Library");
+  await until("!new URLSearchParams(location.search).has('status')", "unsupported library filter removal");
+  assert.equal(new URLSearchParams(await evaluate("location.search")).get("source"), "youtube");
+  assert.equal(new URLSearchParams(await evaluate("location.search")).get("ref"), "smoke");
+  console.log("PASS Library removes unsupported filters and preserves valid URL state");
+
+  await navigate("/app/library", "Library");
+  await clickButton("Post", "article");
+  await until("document.querySelector('[role=dialog] input[type=checkbox]') !== null", "Library account selection dialog");
+  await evaluate("document.querySelector('[role=dialog] input[type=checkbox]').click()");
+  await clickButton("Queue clips", "[role=dialog]");
+  await until("document.body.innerText.includes('1 delivery queued.')", "Library post result");
+  const libraryPostMutation = mutations.filter((item) => item.path.endsWith("/post")).at(-1);
+  assert.equal(libraryPostMutation?.path, "/api/jobs/smoke-job/clips/clip-one/post");
+  assert.deepEqual(libraryPostMutation?.body, { accountIds: ["smoke-youtube"], expectedClipVersion: 7 });
+  await clickButton("Edit", "article");
+  await until("location.pathname === '/app/studio' && new URLSearchParams(location.search).get('clip') === 'clip-one'", "Library exact clip Editor link");
+  console.log("PASS Library posts by stable identity and opens the selected clip in Editor");
+
+  await navigate("/app/inbox", "Inbox");
+  await clickButton("Post", "article");
+  await until("document.querySelector('[role=dialog] input[type=checkbox]') !== null", "account selection dialog");
+  await evaluate("document.querySelector('[role=dialog] input[type=checkbox]').click()");
+  await clickButton("Queue clips", "[role=dialog]");
+  await until("document.body.innerText.includes('1 delivery queued.')", "post result");
+  const postMutation = mutations.find((item) => item.path.endsWith("/post"));
+  assert.deepEqual(postMutation?.body, { accountIds: ["smoke-youtube"], expectedClipVersion: 7 });
+  console.log("PASS Inbox posts by stable clip ID, selected account, and expected version");
+
+  await navigate("/app/scheduler", "Scheduler");
+  await clickButton("Approve", "article");
+  await until("document.body.innerText.includes('Delivery approved and queued.')", "delivery approval");
+  assert(mutations.some((item) => item.method === "POST" && item.path === "/api/schedule/delivery-review/approve"));
+  await clickButton("Schedule a clip");
+  await until("document.querySelector('#schedule-clip') !== null", "schedule form");
+  await evaluate("document.querySelector('[role=dialog] input[type=checkbox]').click()");
+  await clickButton("Schedule", "[role=dialog]");
+  await until("document.body.innerText.includes('Added 1 delivery to the Scheduler.')", "schedule creation");
+  const scheduleMutation = mutations.find((item) => item.path === "/api/schedule" && item.method === "POST");
+  assert.equal(scheduleMutation?.body.jobId, "smoke-job");
+  assert.equal(scheduleMutation?.body.clipId, "clip-one");
+  assert.equal(scheduleMutation?.body.expectedClipVersion, 7);
+  assert.deepEqual(scheduleMutation?.body.accountIds, ["smoke-youtube"]);
+  assert.match(scheduleMutation?.body.scheduledFor, /Z$/);
+  const rescheduleTime = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  const localScheduleTime = [
+    rescheduleTime.getFullYear(),
+    String(rescheduleTime.getMonth() + 1).padStart(2, "0"),
+    String(rescheduleTime.getDate()).padStart(2, "0"),
+  ].join("-") + `T${String(rescheduleTime.getHours()).padStart(2, "0")}:${String(rescheduleTime.getMinutes()).padStart(2, "0")}`;
+  await clickButton("Reschedule", "article");
+  await evaluate(`(() => { const input = document.querySelector('#schedule-time'); input.value = ${JSON.stringify(localScheduleTime)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await clickButton("Save time", "[role=dialog]");
+  await until("document.body.innerText.includes('Delivery rescheduled.')", "delivery rescheduling");
+  const rescheduleMutation = mutations.find((item) => item.path === "/api/schedule/delivery-one" && item.method === "PATCH");
+  assert.match(rescheduleMutation?.body.scheduledFor, /Z$/);
+  await clickButton("Cancel", "article");
+  await until("document.body.innerText.includes('Scheduled delivery cancelled.')", "schedule cancellation");
+  assert(mutations.some((item) => item.method === "DELETE" && item.path === "/api/schedule/delivery-one"));
+  console.log("PASS Scheduler creates, approves, reschedules, and cancels deliveries");
+
   await navigate("/app/live?job=smoke-live", "Live Console");
-  await until("document.querySelector('a[href=\"/app/studio?job=smoke-live\"]') !== null", "live editor link");
+  await until("document.querySelector('a[href=\"/app/studio?job=smoke-live&clip=smoke-clip\"]') !== null", "live editor link");
   assert(requests.includes("/api/live/smoke-live/status"), "Live route did not use the job query parameter.");
   console.log("PASS live recording query and editor destination");
 
   scheduleUnavailable = true;
-  await navigate("/app/autopilot", "Autopilot");
-  await until("document.body.innerText.includes('Could not load scheduled posts')", "schedule error notice");
-  assert(!(await evaluate("document.body.innerText.includes('No scheduled posts')")), "API failure was presented as an empty calendar.");
+  await navigate("/app/autopilot", "Scheduler");
+  await until("document.body.innerText.includes('Could not load the schedule')", "schedule error notice");
+  assert(!(await evaluate("document.body.innerText.includes('Nothing scheduled yet')")), "API failure was presented as an empty calendar.");
   console.log("PASS unavailable schedule API shows an error");
   scheduleUnavailable = false;
 
@@ -347,7 +525,7 @@ try {
   await until("document.activeElement?.id === 'main-content'", "skip link moves focus to page content");
   console.log("PASS keyboard skip link focuses main content");
   await evaluate("document.querySelector('.sidebar').dataset.smoke = 'preserved'");
-  const appCases = pageCases.filter(([, path]) => (path === "/app" || path.startsWith("/app/")) && path !== "/app/unknown");
+  const appCases = pageCases.filter(([, path]) => (path === "/app" || path.startsWith("/app/")) && path !== "/app/unknown" && path !== "/app/autopilot");
   const sidebarLinks = await evaluate("Array.from(document.querySelectorAll('.sidebar nav a'), el => el.getAttribute('href')).sort()");
   assert.deepEqual(sidebarLinks, appCases.map(([, path]) => path).sort(), "Every main app page should be discoverable in the sidebar when enabled.");
   for (const [, path, heading] of appCases) {

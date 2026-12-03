@@ -3,8 +3,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.domain.policy import (
-    Rights,
     Level,
+    Rights,
     check_post,
     clamp_level,
     max_level,

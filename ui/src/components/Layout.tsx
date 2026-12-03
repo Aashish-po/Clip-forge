@@ -16,7 +16,7 @@ import {
   HandCoins,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useTheme } from "../lib/theme";
+import { useTheme } from "../lib/use-theme";
 import { apiFetch } from "../lib/api";
 import PageBoundary from "./PageBoundary";
 import Dialog from "./Dialog";
@@ -52,7 +52,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     label: "Produce",
     items: [
       { to: "/app/studio", label: "Editor & Styles", icon: Scissors },
-      { to: "/app/autopilot", label: "Scheduler", icon: CalendarClock },
+      { to: "/app/scheduler", label: "Scheduler", icon: CalendarClock },
     ],
   },
   {
@@ -76,9 +76,21 @@ export default function Layout() {
   } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const hasUnsavedChanges = useEditorDirty();
-  const blocker = useBlocker(hasUnsavedChanges);
-  const confirmDiscard = () => blocker.proceed();
-  const keepEditing = () => blocker.reset();
+  const isMountRef = useRef(true);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (!hasUnsavedChanges || currentLocation.pathname !== "/app/studio") {
+      return false;
+    }
+    if (currentLocation.pathname !== nextLocation.pathname) return true;
+    const current = new URLSearchParams(currentLocation.search);
+    const next = new URLSearchParams(nextLocation.search);
+    return (
+      current.get("job") !== next.get("job") ||
+      current.get("clip") !== next.get("clip")
+    );
+  });
+  const confirmDiscard = () => blocker.proceed?.();
+  const keepEditing = () => blocker.reset?.();
 
   useEffect(() => {
     let active = true;
@@ -112,6 +124,10 @@ export default function Layout() {
 
   // Close drawer and menu on navigation.
   useEffect(() => {
+    if (isMountRef.current) {
+      isMountRef.current = false;
+      return;
+    }
     setDrawerOpen(false);
     setMenuOpen(false);
   }, [pathname]);
@@ -274,7 +290,9 @@ export default function Layout() {
       </div>
       {blocker.state === "blocked" && (
         <Dialog title="Leave without saving?" description="Your clip or style edits have not been saved. Leave this workspace and lose those changes?"
-          cancelLabel="Keep editing" confirmLabel="Discard changes" destructive onCancel={keepEditing} onConfirm={confirmDiscard} />
+          cancelLabel="Keep editing" confirmLabel="Discard changes" destructive onCancel={keepEditing} onConfirm={confirmDiscard}>
+          <p>Save your changes before leaving if you want to keep them.</p>
+        </Dialog>
       )}
     </div>
   );

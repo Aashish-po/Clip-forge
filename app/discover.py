@@ -27,6 +27,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from asyncio.log import logger
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
@@ -149,26 +150,124 @@ GROUPS = {
 # Hand-picked, reviewed when it goes stale. Each name lists the channels worth checking, Twitch first
 # because its live check is a single small request; YouTube is the slow one and may lag a refresh behind.
 FAMOUS: tuple[dict[str, Any], ...] = (
-    {"name": "Kai Cenat", "group": "gaming", "twitch": "https://www.twitch.tv/kaicenat", "youtube": "https://www.youtube.com/@KaiCenat"},
-    {"name": "IShowSpeed", "group": "gaming", "youtube": "https://www.youtube.com/@IShowSpeed"},
-    {"name": "xQc", "group": "gaming", "twitch": "https://www.twitch.tv/xqc", "youtube": "https://www.youtube.com/@xQc"},
-    {"name": "Jynxzi", "group": "gaming", "twitch": "https://www.twitch.tv/jynxzi", "youtube": "https://www.youtube.com/@Jynxzi"},
-    {"name": "Adin Ross", "group": "chatting", "twitch": "https://www.twitch.tv/adinross", "youtube": "https://www.youtube.com/@adinross"},
-    {"name": "HasanAbi", "group": "chatting", "twitch": "https://www.twitch.tv/hasanabi", "youtube": "https://www.youtube.com/@HasanAbi"},
-    {"name": "Ludwig", "group": "chatting", "twitch": "https://www.twitch.tv/ludwig", "youtube": "https://www.youtube.com/@ludwig"},
-    {"name": "Pokimane", "group": "chatting", "twitch": "https://www.twitch.tv/pokimane", "youtube": "https://www.youtube.com/@pokimane"},
-    {"name": "Valkyrae", "group": "gaming", "twitch": "https://www.twitch.tv/valkyrae", "youtube": "https://www.youtube.com/@Valkyrae"},
-    {"name": "Sykkuno", "group": "gaming", "twitch": "https://www.twitch.tv/sykkuno", "youtube": "https://www.youtube.com/@Sykkuno"},
-    {"name": "Disguised Toast", "group": "gaming", "twitch": "https://www.twitch.tv/disguisedtoast", "youtube": "https://www.youtube.com/@DisguisedToast"},
-    {"name": "MoistCr1TiKaL", "group": "chatting", "twitch": "https://www.twitch.tv/moistcr1tikal", "youtube": "https://www.youtube.com/@MoistCr1TiKaL"},
-    {"name": "Ninja", "group": "gaming", "twitch": "https://www.twitch.tv/ninja", "youtube": "https://www.youtube.com/@Ninja"},
-    {"name": "Tarik", "group": "gaming", "twitch": "https://www.twitch.tv/tarik", "youtube": "https://www.youtube.com/@tarik"},
-    {"name": "summit1g", "group": "gaming", "twitch": "https://www.twitch.tv/summit1g", "youtube": "https://www.youtube.com/@summit1g"},
-    {"name": "shroud", "group": "gaming", "twitch": "https://www.twitch.tv/shroud", "youtube": "https://www.youtube.com/@shroud"},
-    {"name": "TimTheTatman", "group": "gaming", "twitch": "https://www.twitch.tv/timthetatman", "youtube": "https://www.youtube.com/@TimTheTatman"},
-    {"name": "Amouranth", "group": "chatting", "twitch": "https://www.twitch.tv/amouranth"},
-    {"name": "ibai", "group": "chatting", "twitch": "https://www.twitch.tv/ibai", "youtube": "https://www.youtube.com/@Ibai"},
-    {"name": "TheGrefg", "group": "gaming", "twitch": "https://www.twitch.tv/thegrefg", "youtube": "https://www.youtube.com/@TheGrefg"},
+    {
+        "name": "Kai Cenat",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/kaicenat",
+        "youtube": "https://www.youtube.com/@KaiCenat",
+    },
+    {
+        "name": "IShowSpeed",
+        "group": "gaming",
+        "youtube": "https://www.youtube.com/@IShowSpeed",
+    },
+    {
+        "name": "xQc",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/xqc",
+        "youtube": "https://www.youtube.com/@xQc",
+    },
+    {
+        "name": "Jynxzi",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/jynxzi",
+        "youtube": "https://www.youtube.com/@Jynxzi",
+    },
+    {
+        "name": "Adin Ross",
+        "group": "chatting",
+        "twitch": "https://www.twitch.tv/adinross",
+        "youtube": "https://www.youtube.com/@adinross",
+    },
+    {
+        "name": "HasanAbi",
+        "group": "chatting",
+        "twitch": "https://www.twitch.tv/hasanabi",
+        "youtube": "https://www.youtube.com/@HasanAbi",
+    },
+    {
+        "name": "Ludwig",
+        "group": "chatting",
+        "twitch": "https://www.twitch.tv/ludwig",
+        "youtube": "https://www.youtube.com/@ludwig",
+    },
+    {
+        "name": "Pokimane",
+        "group": "chatting",
+        "twitch": "https://www.twitch.tv/pokimane",
+        "youtube": "https://www.youtube.com/@pokimane",
+    },
+    {
+        "name": "Valkyrae",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/valkyrae",
+        "youtube": "https://www.youtube.com/@Valkyrae",
+    },
+    {
+        "name": "Sykkuno",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/sykkuno",
+        "youtube": "https://www.youtube.com/@Sykkuno",
+    },
+    {
+        "name": "Disguised Toast",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/disguisedtoast",
+        "youtube": "https://www.youtube.com/@DisguisedToast",
+    },
+    {
+        "name": "MoistCr1TiKaL",
+        "group": "chatting",
+        "twitch": "https://www.twitch.tv/moistcr1tikal",
+        "youtube": "https://www.youtube.com/@MoistCr1TiKaL",
+    },
+    {
+        "name": "Ninja",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/ninja",
+        "youtube": "https://www.youtube.com/@Ninja",
+    },
+    {
+        "name": "Tarik",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/tarik",
+        "youtube": "https://www.youtube.com/@tarik",
+    },
+    {
+        "name": "summit1g",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/summit1g",
+        "youtube": "https://www.youtube.com/@summit1g",
+    },
+    {
+        "name": "shroud",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/shroud",
+        "youtube": "https://www.youtube.com/@shroud",
+    },
+    {
+        "name": "TimTheTatman",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/timthetatman",
+        "youtube": "https://www.youtube.com/@TimTheTatman",
+    },
+    {
+        "name": "Amouranth",
+        "group": "chatting",
+        "twitch": "https://www.twitch.tv/amouranth",
+    },
+    {
+        "name": "ibai",
+        "group": "chatting",
+        "twitch": "https://www.twitch.tv/ibai",
+        "youtube": "https://www.youtube.com/@Ibai",
+    },
+    {
+        "name": "TheGrefg",
+        "group": "gaming",
+        "twitch": "https://www.twitch.tv/thegrefg",
+        "youtube": "https://www.youtube.com/@TheGrefg",
+    },
 )
 
 # ------------------------------------------------------------------ images
@@ -281,7 +380,9 @@ def _fetch_image(url: str) -> tuple[bytes, str]:
             status = int(getattr(resp, "status", 200) or 200)
             if status != 200:
                 raise BadImage("refused")
-            ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            ctype = (
+                (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            )
             if ctype not in IMAGE_TYPES:
                 raise BadImage("not an image")
             declared = resp.headers.get("Content-Length")
@@ -326,7 +427,9 @@ def _post_json(query: str, variables: dict[str, Any]) -> Mapping[str, Any]:
             payload = json.loads(fixture)
         except ValueError as e:
             raise Unavailable(TWITCH_DOWN) from e
-        return cast("Mapping[str, Any]", payload) if isinstance(payload, Mapping) else {}
+        return (
+            cast("Mapping[str, Any]", payload) if isinstance(payload, Mapping) else {}
+        )
     try:
         resp = httpx.post(
             TWITCH_GQL,
@@ -422,7 +525,9 @@ def _stream_row(node: Mapping[str, Any]) -> dict[str, Any] | None:
         "viewers": _number(node.get("viewersCount")),
         "title": " ".join(str(node.get("title") or "").split())[:160],
         "game": " ".join(
-            str((game if isinstance(game, Mapping) else {}).get("displayName") or "").split()
+            str(
+                (game if isinstance(game, Mapping) else {}).get("displayName") or ""
+            ).split()
         )[:60],
         "lang": str(node.get("language") or "").strip().lower()[:8],
         "thumb": image_url(str(node.get("previewImageURL") or ""), 640),
@@ -484,28 +589,44 @@ def _entry_channels(entry: Mapping[str, Any]) -> list[tuple[str, str]]:
     In particular, a saved `youtube` field is not permission to fetch an arbitrary URL with /live added.
     """
     out: list[tuple[str, str]] = []
-    for platform, key in (("Twitch", "twitch"), ("YouTube", "youtube"), ("Kick", "kick")):
+    for platform, key in (
+        ("Twitch", "twitch"),
+        ("YouTube", "youtube"),
+        ("Kick", "kick"),
+    ):
         url = str(entry.get(key) or "").strip()
         if not url or len(url) > 300 or any(ord(ch) < 32 for ch in url):
             continue
         try:
             parsed = urlparse(url if "://" in url else "https://" + url)
-            if parsed.scheme not in ("http", "https") or parsed.username or parsed.password or parsed.port not in (None, 80, 443):
+            if (
+                parsed.scheme not in ("http", "https")
+                or parsed.username
+                or parsed.password
+                or parsed.port not in (None, 80, 443)
+            ):
                 continue
         except ValueError:
             continue
         host = (parsed.hostname or "").lower()
         path = parsed.path.rstrip("/")
-        if key == "youtube" and host in ("youtube.com", "www.youtube.com", "m.youtube.com"):
+        if key == "youtube" and host in (
+            "youtube.com",
+            "www.youtube.com",
+            "m.youtube.com",
+        ):
             path = re.sub(r"/(live|videos|streams|featured)$", "", path)
             if re.fullmatch(r"/(?:@[\w.-]+|(?:channel|c|user)/[\w.-]+)", path):
                 out.append((platform, "https://www.youtube.com" + path))
         elif key == "twitch" and host in ("twitch.tv", "www.twitch.tv"):
             if re.fullmatch(r"/[a-zA-Z0-9_]{2,40}", path):
                 out.append((platform, "https://www.twitch.tv" + path.lower()))
-        elif key == "kick" and host in ("kick.com", "www.kick.com"):
-            if re.fullmatch(r"/[a-zA-Z0-9_-]{2,40}", path):
-                out.append((platform, "https://kick.com" + path.lower()))
+        elif (
+            key == "kick"
+            and host in ("kick.com", "www.kick.com")
+            and re.fullmatch(r"/[a-zA-Z0-9_-]{2,40}", path)
+        ):
+            out.append((platform, "https://kick.com" + path.lower()))
     return out
 
 
@@ -524,7 +645,9 @@ def _youtube_search(term: str, lang: str) -> Mapping[str, Any]:
             payload = json.loads(fixture)
         except ValueError as e:
             raise Unavailable(YOUTUBE_DOWN) from e
-        return cast("Mapping[str, Any]", payload) if isinstance(payload, Mapping) else {}
+        return (
+            cast("Mapping[str, Any]", payload) if isinstance(payload, Mapping) else {}
+        )
 
     body = {
         "context": {
@@ -594,8 +717,12 @@ def _is_live_badge(renderer: Mapping[str, Any]) -> bool:
     """True only when YouTube itself marks the row LIVE NOW. A title saying "LIVE" is not evidence."""
     badges = renderer.get("badges")
     for badge in badges if isinstance(badges, list) else []:
-        meta = badge.get("metadataBadgeRenderer") if isinstance(badge, Mapping) else None
-        style = str((meta or {}).get("style") or "") if isinstance(meta, Mapping) else ""
+        meta = (
+            badge.get("metadataBadgeRenderer") if isinstance(badge, Mapping) else None
+        )
+        style = (
+            str((meta or {}).get("style") or "") if isinstance(meta, Mapping) else ""
+        )
         if style == "BADGE_STYLE_TYPE_LIVE_NOW":
             return True
     thumb = renderer.get("thumbnailOverlays")
@@ -640,9 +767,13 @@ def _youtube_channel(renderer: Mapping[str, Any]) -> str:
         value = renderer.get(field)
         runs = value.get("runs") if isinstance(value, Mapping) else None
         for run in runs if isinstance(runs, list) else []:
-            endpoint = run.get("navigationEndpoint") if isinstance(run, Mapping) else None
+            endpoint = (
+                run.get("navigationEndpoint") if isinstance(run, Mapping) else None
+            )
             browse = (
-                endpoint.get("browseEndpoint") if isinstance(endpoint, Mapping) else None
+                endpoint.get("browseEndpoint")
+                if isinstance(endpoint, Mapping)
+                else None
             )
             if not isinstance(browse, Mapping):
                 continue
@@ -727,9 +858,9 @@ def _kick_rows(lang: str) -> list[dict[str, Any]]:
     if not picks:
         return []
 
-    states = _famous_live([
-        {"name": creator.get("name"), "kick": url} for creator, url in picks
-    ])
+    states = _famous_live(
+        [{"name": creator.get("name"), "kick": url} for creator, url in picks]
+    )
     rows: list[dict[str, Any]] = []
     for i, (creator, url) in enumerate(picks):
         state = states.get(i, ("Kick", {}))[1]
@@ -795,14 +926,20 @@ def top_live(lang: str = "en", kind: str = "all") -> dict[str, Any]:
         YOUTUBE_DOWN, f"yt:{lang}:{kind}", lambda: _youtube_rows(lang, gaming), notes
     )
     if not twitch and not youtube:
-        raise Unavailable(BOTH_DOWN if len(notes) > 1 else (notes[0] if notes else TWITCH_DOWN))
+        raise Unavailable(
+            BOTH_DOWN if len(notes) > 1 else (notes[0] if notes else TWITCH_DOWN)
+        )
 
     kick = _kick_rows(lang)
     if gaming:
         kick = [r for r in kick if _is_game(r["game"])]
     # Interleave so the page is not a block of Twitch followed by a block of YouTube.
     streams = _mixed(twitch, youtube) + kick
-    return {"streams": streams[:MAX_ROWS + MAX_YOUTUBE], "langs": LANG_LABELS, "notes": notes}
+    return {
+        "streams": streams[: MAX_ROWS + MAX_YOUTUBE],
+        "langs": LANG_LABELS,
+        "notes": notes,
+    }
 
 
 def _mixed(
@@ -835,7 +972,9 @@ def _live_done(_future: Future[dict[str, Any]]) -> None:
     _live_slots.release()
 
 
-def _famous_live(picked: Sequence[Mapping[str, Any]]) -> dict[int, tuple[str, dict[str, Any]]]:
+def _famous_live(
+    picked: Sequence[Mapping[str, Any]],
+) -> dict[int, tuple[str, dict[str, Any]]]:
     """The first live channel for each famous entry, looked up in parallel with one shared deadline."""
     if config.FIXTURES is not None:
         fixture = _fixture_text("famous.json")
@@ -882,9 +1021,12 @@ def _famous_live(picked: Sequence[Mapping[str, Any]]) -> dict[int, tuple[str, di
                 if future in done and i not in lived:
                     try:
                         state = future.result()
-                    except Exception:  # noqa: BLE001
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug(
+                            "Skipping item during discovery due to error: %s", exc
+                        )
                         continue
-                    if state.get("live"):
+                    if state is not None and state.get("live"):
                         lived[i] = (platform, state)
     finally:
         for _i, _platform, future in jobs:
@@ -892,7 +1034,9 @@ def _famous_live(picked: Sequence[Mapping[str, Any]]) -> dict[int, tuple[str, di
     return lived
 
 
-def _famous_row(entry: Mapping[str, Any], live: tuple[str, dict[str, Any]] | None) -> dict[str, Any]:
+def _famous_row(
+    entry: Mapping[str, Any], live: tuple[str, dict[str, Any]] | None
+) -> dict[str, Any]:
     channels = {p.lower(): url for p, url in _entry_channels(entry)}
     primary = "youtube" if "youtube" in channels else next(iter(channels), "")
     handle = ""
@@ -909,7 +1053,9 @@ def _famous_row(entry: Mapping[str, Any], live: tuple[str, dict[str, Any]] | Non
                 640,
             )
         with _known_lock:
-            known = _known.get("twitch:" + embed.lower()) if platform == "Twitch" else None
+            known = (
+                _known.get("twitch:" + embed.lower()) if platform == "Twitch" else None
+            )
         live_row = {
             "platform": platform.lower(),
             "viewers": _number(state.get("viewers")),
@@ -917,7 +1063,9 @@ def _famous_row(entry: Mapping[str, Any], live: tuple[str, dict[str, Any]] | Non
             "thumb": thumb,
             # Profile lookups do not report Twitch content labels. Require a click unless a discovery
             # stream response explicitly established that the channel can autoplay.
-            "gated": bool(known.get("gated")) if known is not None else platform == "Twitch",
+            "gated": bool(known.get("gated"))
+            if known is not None
+            else platform == "Twitch",
         }
     return {
         "key": f"{primary}:{handle or str(entry.get('name') or '').lower()}",
@@ -967,9 +1115,7 @@ def _famous() -> dict[str, Any]:
     picked = FAMOUS[:MAX_FAMOUS]
     lived = _famous_live(picked)
     lived = {
-        i: lived[i]
-        for i in range(len(picked))
-        if i in lived
+        i: lived[i] for i in range(len(picked)) if i in lived
     }  # preserve editorial order before the page applies the four-live limit
     lived = dict(list(lived.items())[:MAX_LIVE])
     streamers = [_famous_row(entry, lived.get(i)) for i, entry in enumerate(picked)]
@@ -981,13 +1127,9 @@ def famous() -> dict[str, Any]:
     curated = cache.shared("famous:v1", FAMOUS_TTL, _famous)
     tracked = _tracked_entries()
     live = _famous_live(tracked)
-    streamers = [
-        _famous_row(entry, live.get(i)) for i, entry in enumerate(tracked)
-    ]
+    streamers = [_famous_row(entry, live.get(i)) for i, entry in enumerate(tracked)]
     seen = {str(row["key"]) for row in streamers}
-    streamers.extend(
-        row for row in curated["streamers"] if str(row["key"]) not in seen
-    )
+    streamers.extend(row for row in curated["streamers"] if str(row["key"]) not in seen)
     return {
         "streamers": streamers,
         "groups": GROUPS,
@@ -1011,7 +1153,10 @@ def _twitch_user(login: str) -> dict[str, Any] | None:
         for edge in edges if isinstance(edges, list) else []:
             node = edge.get("node") if isinstance(edge, Mapping) else None
             broadcaster = node.get("broadcaster") if isinstance(node, Mapping) else None
-            if isinstance(broadcaster, Mapping) and str(broadcaster.get("login") or "").lower() == login:
+            if (
+                isinstance(broadcaster, Mapping)
+                and str(broadcaster.get("login") or "").lower() == login
+            ):
                 return _stream_row(cast("Mapping[str, Any]", node))
         return None
 
@@ -1027,7 +1172,8 @@ def _twitch_user(login: str) -> dict[str, Any] | None:
         "language": (stream or {}).get("language") or "",
         "game": (stream or {}).get("game") or {},
         "previewImageURL": (stream or {}).get("previewImageURL") or "",
-        "contentClassificationLabels": (stream or {}).get("contentClassificationLabels") or [],
+        "contentClassificationLabels": (stream or {}).get("contentClassificationLabels")
+        or [],
         "broadcaster": {
             "login": user.get("login"),
             "displayName": user.get("displayName"),

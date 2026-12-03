@@ -6,6 +6,7 @@ what keeps a rush from slowing everyone down or crashing the server."""
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import sys
@@ -14,6 +15,8 @@ import time
 from typing import Any
 
 from . import config
+
+logger = logging.getLogger(__name__)
 
 # Optional, preferred backends. The built-in ones (ctypes/Mach//proc) work too, but psutil and NVML are
 # more accurate and give us the GPU too. Missing is fine: we fall back silently.
@@ -160,8 +163,8 @@ def _watch() -> None:
     if _psutil is not None:
         try:
             _psutil.cpu_percent(interval=None)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/load.py:163: %s", exc)
     try:
         last = _cpu_times()
     except Exception:  # noqa: BLE001 - a system whose processor we cannot measure (a Mac): leave that out, keep the rest
@@ -174,8 +177,8 @@ def _watch() -> None:
                 _state["cpu"] = 0.55 * _state["cpu"] + 0.45 * _psutil.cpu_percent(
                     interval=None
                 )
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/load.py:177: %s", exc)
         elif last is not None:
             try:
                 now = _cpu_times()
@@ -184,26 +187,26 @@ def _watch() -> None:
                 if total > 0:
                     # smoothed over a few seconds, so one short spike neither holds people up nor lets too much in
                     _state["cpu"] = 0.55 * _state["cpu"] + 0.45 * (100.0 * used / total)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/load.py:187: %s", exc)
         try:
             _state["ram_free"] = _ram_free_gb()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/load.py:191: %s", exc)
         try:
             gpu, name = _gpu_info()
             _state["gpu"] = 0.55 * _state["gpu"] + 0.45 * gpu
             if name:
                 gpu_name = name
             _state["gpu_name"] = gpu_name
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/load.py:199: %s", exc)
         try:
             if time.time() - _state["at"] > 15:
                 _state["disk_free"] = shutil.disk_usage(config.DATA_DIR).free / 1e9
                 _state["at"] = time.time()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/load.py:205: %s", exc)
 
 
 def start() -> None:

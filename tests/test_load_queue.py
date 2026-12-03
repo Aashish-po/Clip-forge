@@ -8,7 +8,7 @@ import time
 
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp()
 sys.path.insert(0, sys.argv[1])
-from app import config, jobs, load  # noqa: E402
+from app import config, jobs, load
 
 load.MIN_FREE_RAM_GB = 0.0  # this checks the processor; how much memory the test machine has free is not the point
 config.JOB_WORKERS = 8  # the ceiling on videos at once; the test is about load, not about how many cores this machine has
@@ -38,7 +38,8 @@ def burn(until):
         sum(i * i for i in range(20000))
 
 
-import multiprocessing  # noqa: E402
+import itertools
+import multiprocessing
 
 if __name__ == "__main__":
     stop = time.time() + 22
@@ -101,7 +102,7 @@ if __name__ == "__main__":
     check(
         "the rest follow a few seconds apart, not all at once",
         len(started) == 4,
-        f"gaps {[round(b[1] - a[1], 1) for a, b in zip(started, started[1:])]}",
+        f"gaps {[round(b[1] - a[1], 1) for a, b in itertools.pairwise(started)]}",
     )
     release.set()
     time.sleep(1.5)

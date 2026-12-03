@@ -3,11 +3,11 @@ stand-ins answering the way their documentation says, so nothing leaves this mac
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
 from urllib.parse import parse_qs, urlparse
-import shutil
 
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-connect-")
 os.environ.update(
@@ -25,10 +25,9 @@ os.environ.update(
     CLIPGRID_TIKTOK_CLIENT_SECRET="",
 )
 sys.path.insert(0, ".")
-from app import media
-from app import jobs
 from fastapi.testclient import TestClient
-from app import accounts, auth, config, ctx, db, server
+
+from app import accounts, auth, config, ctx, db, jobs, media, server
 
 db.init()
 fails = []
@@ -115,18 +114,18 @@ for pf, cid in (
             },
             headers=ORIGIN,
         )
-        check("Instagram setup requires its login configuration ID", missing_config.status_code, 400)
+        check(
+            "Instagram setup requires its login configuration ID",
+            missing_config.status_code,
+            400,
+        )
     r = a.put(
         "/api/apps",
         json={
             "platform": pf,
             "client_id": cid,
             "client_secret": f"{pf}-secret-value",
-            **(
-                {"login_config_id": "123456789012345"}
-                if pf == "instagram"
-                else {}
-            ),
+            **({"login_config_id": "123456789012345"} if pf == "instagram" else {}),
         },
         headers=ORIGIN,
     )

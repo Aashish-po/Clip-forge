@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Self
 
 import pytest
 from fastapi.testclient import TestClient
@@ -116,6 +117,155 @@ def test_chunked_upload_rejects_invalid_upid(client: TestClient) -> None:
     bad_upid = "../../etc"
     res = client.put(f"/api/upload/{bad_upid}/0", content=b"abc")
     assert res.status_code in (400, 404)
+
+
+def test_post_clip_requires_explicit_accounts_and_version(client: TestClient) -> None:
+    response = client.post(
+        "/api/jobs/job_12345678/clips/c1/post",
+        json={},
+        headers={"Origin": "http://testserver"},
+    )
+    assert response.status_code == 400
+    assert response.json()["code"] == "INVALID_REQUEST"
+
+
+def test_post_clip_rejects_stale_version_before_account_lookup(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale_job = {
+        "id": "job_12345678",
+        "clips": [{"id": "c1", "status": "done", "version": 2}],
+    }
+    monkeypatch.setattr(jobs, "get", lambda _jid: stale_job)
+    response = client.post(
+        "/api/jobs/job_12345678/clips/c1/post",
+        json={"accountIds": ["account-1"], "expectedClipVersion": 1},
+        headers={"Origin": "http://testserver"},
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "CLIP_VERSION_CONFLICT"
+    assert response.json()["meta"]["currentVersion"] == 2
+
+
+def test_schedule_rejects_invalid_limit_before_database_access(
+    client: TestClient,
+) -> None:
+    response = client.get("/api/schedule?limit=201")
+    assert response.status_code == 422
+    assert response.json()["code"] == "INVALID_LIMIT"
+
+
+def test_live_status_does_not_claim_missing_recording_is_active(
+    client: TestClient,
+) -> None:
+    response = client.get("/api/live/job_12345678/status")
+    assert response.status_code == 404
+    assert response.json()["code"] == "RESOURCE_NOT_FOUND"
+
+
+def test_inbox_reads_delivery_state_from_outbox_mirror(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = {
+        "id": "job_12345678",
+        "creator": "cr_1",
+        "clips": [
+            {
+                "id": "clip-1",
+                "version": 4,
+                "status": "done",
+                "start": 2,
+                "end": 8,
+                "posts": {"delivery-1": {"state": posting.SCHEDULED}},
+            },
+            {
+                "id": "clip-2",
+                "version": 3,
+                "status": "done",
+                "start": 2,
+                "end": 8,
+                "posts": {},
+            },
+        ],
+    }
+    monkeypatch.setattr(jobs, "list_jobs", lambda: [job])
+    response = srv.list_inbox()
+    assert [item["clipId"] for item in response["clips"]] == ["clip-2"]
+    assert response["clips"][0]["clipVersion"] == 3
+
+
+def test_schedule_review_actions_apply_policy_time_and_state_guards(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    delivery = SimpleNamespace(state=posting.PENDING_REVIEW)
+    approved_calls: list[tuple[str, float, float | None, str]] = []
+    rescheduled_calls: list[tuple[str, float, float | None, str]] = []
+
+    class Result:
+        def fetchone(self) -> SimpleNamespace:
+            return delivery
+
+    class Connection:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_args: object) -> bool | None:
+            return None
+
+        def execute(self, *_args: object) -> Result:
+            return Result()
+
+    class Engine:
+        def connect(self) -> Connection:
+            return Connection()
+
+    def approve(
+        pid: str, scheduled_at: float, veto_until: float | None, reason: str
+    ) -> None:
+        approved_calls.append((pid, scheduled_at, veto_until, reason))
+        delivery.state = posting.SCHEDULED
+
+    monkeypatch.setattr(srv, "_owned_delivery_or_404", lambda _pid: delivery)
+    monkeypatch.setattr(
+        srv,
+        "_delivery_policy_target",
+        lambda _row: (None, None, None, "policy review", 3000),
+    )
+    monkeypatch.setattr(
+        srv, "_delivery_dto", lambda _row: {"id": "12", "state": delivery.state}
+    )
+    monkeypatch.setattr(srv, "time", SimpleNamespace(time=lambda: 1000))
+    monkeypatch.setattr(srv, "db", SimpleNamespace(engine=Engine(), posts=db.posts))
+    monkeypatch.setattr(posting, "approve", approve)
+    monkeypatch.setattr(
+        posting,
+        "reschedule",
+        lambda pid, scheduled_at, veto_until, reason: rescheduled_calls.append(
+            (pid, scheduled_at, veto_until, reason)
+        ),
+    )
+
+    headers = {"Origin": "http://testserver"}
+    approved = client.post("/api/schedule/12/approve", headers=headers)
+    assert approved.status_code == 200
+    assert approved_calls == [("12", 3000, 3000, "policy review")]
+
+    rescheduled = client.patch(
+        "/api/schedule/12",
+        json={"scheduledFor": "1970-01-01T00:33:20Z"},
+        headers=headers,
+    )
+    assert rescheduled.status_code == 200
+    assert rescheduled_calls == [("12", 3000, 3000, "policy review")]
+
+    delivery.state = posting.UPLOADING
+    rejected = client.patch(
+        "/api/schedule/12",
+        json={"scheduledFor": "1970-01-01T00:33:20Z"},
+        headers=headers,
+    )
+    assert rejected.status_code == 409
+    assert rejected.json()["code"] == "POST_NOT_RESCHEDULABLE"
 
 
 # ------------------------------------------------------------------ upload limits & extensions

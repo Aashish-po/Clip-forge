@@ -2,17 +2,18 @@
 Runs against the code directly with its own empty data folder, and never starts a real ffmpeg or contacts a site."""
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import shutil
 
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-live-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
 import yt_dlp
+
 from app import auth, creators, ctx, db, jobs, live
 
 db.init()

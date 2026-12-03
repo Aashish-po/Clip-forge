@@ -128,11 +128,10 @@ def _data_folder() -> tuple[Path, str]:
             f"  Connect that drive and start ClipGrid again, or delete {STORAGE_FILE} to go back to the\n"
             f"  folder inside ClipGrid (your videos and clips stay where they are).\n"
         )
-    if chosen.get("move_from"):
-        if _move_folder(Path(chosen["move_from"]), new):
-            STORAGE_FILE.write_text(
-                json.dumps({"path": str(new)}, indent=1), encoding="utf-8"
-            )
+    if chosen.get("move_from") and _move_folder(Path(chosen["move_from"]), new):
+        STORAGE_FILE.write_text(
+            json.dumps({"path": str(new)}, indent=1), encoding="utf-8"
+        )
     return new, "chosen"
 
 

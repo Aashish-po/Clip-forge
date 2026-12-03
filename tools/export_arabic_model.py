@@ -24,12 +24,12 @@ the archive does."""
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import shutil
 import sys
 import tarfile
 import tempfile
 import time
+from pathlib import Path
 from typing import Any
 
 SOURCE = "nvidia/stt_ar_fastconformer_hybrid_large_pc_v1.0"
@@ -85,8 +85,7 @@ def export(out: Path) -> None:
 
     vocab = list(model.joint.vocabulary)
     with open(out / "tokens.txt", "w", encoding="utf-8") as f:
-        for i, s in enumerate(vocab):
-            f.write(f"{s} {i}\n")
+        f.writelines(f"{s} {i}\n" for i, s in enumerate(vocab))
         f.write(f"<blk> {len(vocab)}\n")
     starts = sum(1 for s in vocab if s.startswith("▁"))
     print(f"Word list: {len(vocab)} pieces, {starts} of them start a word with '▁'.")

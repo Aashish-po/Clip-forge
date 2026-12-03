@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 import re
 import shutil
@@ -14,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from . import config, ctx, templates
+
+logger = logging.getLogger(__name__)
 
 
 def _root() -> Path:
@@ -122,7 +125,9 @@ def _fix(c: dict[str, Any]) -> dict[str, Any]:
         c["channel"] = next((ch[k] for k in PLATFORMS if k in ch), "")
     keys = c.get("campaign_keys")
     keys = (
-        list(dict.fromkeys(str(x) for x in keys if re.fullmatch(r"[0-9a-f]{8}", str(x))))[:8]
+        list(
+            dict.fromkeys(str(x) for x in keys if re.fullmatch(r"[0-9a-f]{8}", str(x)))
+        )[:8]
         if isinstance(keys, list)
         else []
     )
@@ -267,8 +272,8 @@ def _mine() -> dict[str, dict[str, Any]]:
                 c = _fix({**DEFAULTS, **json.loads(f.read_text(encoding="utf-8"))})
                 cid = str(c.get("id") or f.parent.name)
                 loaded[cid] = c
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/creators.py:272: %s", exc)
         with _lock:
             got = _mem.setdefault(u, loaded)
     return got

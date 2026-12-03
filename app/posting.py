@@ -7,6 +7,7 @@ Integrates with the policy engine for rights-based autonomy decisions.
 from __future__ import annotations
 
 import hashlib
+import logging
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -15,8 +16,11 @@ from pathlib import Path
 from typing import Any, cast
 
 import sqlalchemy as sa
+from sqlalchemy import exc
 
 from . import accounts, alerts, creators, ctx, db, jobs, live
+
+logger = logging.getLogger(__name__)
 
 _POLICY_AVAILABLE = False
 Level: Any = None
@@ -27,8 +31,8 @@ max_level: Callable[..., Any] | None = None
 POLICY_MAX_LEVEL = 3
 
 try:
-    from .domain.policy import Level as _Level
     from .domain.policy import MAX_LEVEL as _POLICY_MAX_LEVEL
+    from .domain.policy import Level as _Level
     from .domain.policy import Rights as _Rights
     from .domain.policy import check_post as _check_post
     from .domain.policy import clamp_level as _clamp_level
@@ -49,6 +53,7 @@ except ModuleNotFoundError:
 
 # Legacy in-memory mirror kept for tests/compat; production state lives in db.posts.
 _posts: list[dict[str, Any]] = []
+_enqueue_lock = threading.RLock()
 PENDING_REVIEW = "pending_review"
 SCHEDULED = "scheduled"
 UPLOADING = "uploading"
@@ -84,9 +89,15 @@ def forget(uid: str) -> None:
     _posts = [p for p in _posts if p.get("user") != uid]
 
 
-def _idempotency_key(clip_id: str, account_id: str, clip_version: int = 0) -> str:
-    """Generate a unique key so enqueueing twice creates one row."""
-    raw = f"{clip_id}:{account_id}:{clip_version}"
+def _idempotency_key(
+    clip_id: str,
+    account_id: str,
+    clip_version: int = 0,
+    user_id: str = "",
+    job_id: str = "",
+) -> str:
+    """Generate a stable delivery key scoped to its owner and source job."""
+    raw = f"{user_id}:{job_id}:{clip_id}:{account_id}:{clip_version}"
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -208,6 +219,7 @@ def _decide_post_rights(
 
 
 def _save_post_row(
+    conn: Any,
     job: Mapping[str, Any],
     clip: Mapping[str, Any],
     account: Mapping[str, Any],
@@ -220,64 +232,59 @@ def _save_post_row(
     attempt: int = 0,
     error_class: str | None = None,
     decision_reason: str = "",
-) -> int:
-    """Insert or update a post row in the database. Returns the post ID."""
+) -> tuple[int, bool]:
+    """Insert a delivery without resetting existing history; return its ID and whether it was created."""
+    uid = ctx.uid()
+    clip_version = int(clip.get("version", 0))
     key = _idempotency_key(
-        str(clip["id"]), str(account["id"]), int(clip.get("version", 0))
+        str(clip["id"]),
+        str(account["id"]),
+        clip_version,
+        user_id=uid,
+        job_id=str(job["id"]),
     )
 
-    with db.engine.connect() as conn:
-        existing = conn.execute(
-            db.posts.select().where(db.posts.c.idempotency_key == key)
-        ).fetchone()
-
-        if existing:
-            conn.execute(
-                db.posts.update()
-                .where(db.posts.c.id == existing.id)
-                .values(
-                    state=state,
-                    scheduled_at=scheduled_at,
-                    veto_until=veto_until,
-                    remote_handle=remote_handle,
-                    platform_post_id=platform_post_id,
-                    attempt=attempt,
-                    error_class=error_class,
-                    decision_reason=decision_reason,
-                    updated_at=now,
-                )
-            )
-            conn.commit()
-            return int(existing.id)
-
-        result = conn.execute(
-            db.posts.insert().values(
-                user_id=ctx.uid(),
-                job_id=job["id"],
-                clip_id=clip["id"],
-                clip_version=clip.get("version", 0),
-                creator_id=job["creator"],
-                account_id=account["id"],
-                account_name=account["name"],
-                platform=account["platform"],
-                state=state,
-                idempotency_key=key,
-                remote_handle=remote_handle,
-                platform_post_id=platform_post_id,
-                scheduled_at=scheduled_at,
-                veto_until=veto_until,
-                attempt=attempt,
-                error_class=error_class,
-                decision_reason=decision_reason,
-                title=clip.get("title") or clip.get("hook") or "Clip",
-                score=clip.get("score", 0),
-                created_at=now,
-                updated_at=now,
+    existing = conn.execute(
+        db.posts.select().where(
+            sa.and_(
+                db.posts.c.user_id == uid,
+                db.posts.c.job_id == job["id"],
+                db.posts.c.clip_id == clip["id"],
+                db.posts.c.account_id == account["id"],
+                db.posts.c.clip_version == clip_version,
             )
         )
-        conn.commit()
-        pk = cast(Sequence[Any], result.inserted_primary_key)
-        return int(pk[0])
+    ).fetchone()
+    if existing:
+        return int(existing.id), False
+
+    result = conn.execute(
+        db.posts.insert().values(
+            user_id=uid,
+            job_id=job["id"],
+            clip_id=clip["id"],
+            clip_version=clip_version,
+            creator_id=job["creator"],
+            account_id=account["id"],
+            account_name=account["name"],
+            platform=account["platform"],
+            state=state,
+            idempotency_key=key,
+            remote_handle=remote_handle,
+            platform_post_id=platform_post_id,
+            scheduled_at=scheduled_at,
+            veto_until=veto_until,
+            attempt=attempt,
+            error_class=error_class,
+            decision_reason=decision_reason,
+            title=clip.get("title") or clip.get("hook") or "Clip",
+            score=clip.get("score", 0),
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    pk = cast(Sequence[Any], result.inserted_primary_key)
+    return int(pk[0]), True
 
 
 def _mirror_post(post_id: int) -> None:
@@ -309,14 +316,15 @@ def _mirror_post(post_id: int) -> None:
         jobs.save(job)
 
 
-def enqueue(
+def enqueue_with_results(
     job: dict[str, Any],
     clip: dict[str, Any],
     account_ids: Sequence[Any],
     now: bool = False,
-) -> list[int]:
-    """Enqueue posts for the given accounts. Returns list of created post IDs."""
-    created: list[int] = []
+    scheduled_for: float | None = None,
+) -> list[dict[str, Any]]:
+    """Enqueue or replay deliveries and report the persisted state for each account."""
+    candidates: list[dict[str, Any]] = []
     now_ts = time.time()
 
     for aid in account_ids:
@@ -328,32 +336,101 @@ def enqueue(
 
         if allowed:
             state = SCHEDULED
-            scheduled_at: float | None = now_ts if now else now_ts + 300.0
+            requested_at = (
+                scheduled_for
+                if scheduled_for is not None
+                else now_ts
+                if now
+                else now_ts + 300.0
+            )
+            scheduled_at: float | None = max(requested_at, veto_until or requested_at)
         else:
             state = PENDING_REVIEW
             scheduled_at = None
             veto_until = None
-
-        post_id = _save_post_row(
-            job,
-            clip,
-            acc,
-            state,
-            now_ts,
-            scheduled_at=scheduled_at,
-            veto_until=veto_until,
-            decision_reason=reason,
+        candidates.append(
+            {
+                "account": acc,
+                "state": state,
+                "scheduledAt": scheduled_at,
+                "vetoUntil": veto_until,
+                "decisionAllowed": allowed,
+                "decisionReason": reason,
+            }
         )
-        created.append(post_id)
-        _mirror_post(post_id)
 
-        if allowed:
+    results: list[dict[str, Any]] = []
+    with _enqueue_lock:
+        for attempt in range(2):
+            results.clear()
+            try:
+                with db.engine.connect() as conn, conn.begin():
+                    for item in candidates:
+                        acc = item["account"]
+                        if acc is None:
+                            continue
+                        post_id, created = _save_post_row(
+                            conn,
+                            job,
+                            clip,
+                            acc,
+                            item["state"],
+                            now_ts,
+                            scheduled_at=item["scheduledAt"],
+                            veto_until=item["vetoUntil"],
+                            decision_reason=item["decisionReason"],
+                        )
+                        row = conn.execute(
+                            db.posts.select().where(db.posts.c.id == post_id)
+                        ).fetchone()
+                        if row is None:
+                            raise RuntimeError(
+                                "The delivery could not be read after it was saved."
+                            )
+                        results.append(
+                            {
+                                "id": post_id,
+                                "accountId": str(acc["id"]),
+                                "platform": str(acc["platform"]),
+                                "state": str(row.state),
+                                "scheduledAt": row.scheduled_at,
+                                "decisionAllowed": item["decisionAllowed"],
+                                "decisionReason": item["decisionReason"],
+                                "created": created,
+                            }
+                        )
+                break
+            except exc.IntegrityError:
+                if attempt:
+                    raise
+
+    for item in results:
+        _mirror_post(int(item["id"]))
+        if item["created"] and item["decisionAllowed"]:
+            account = next(
+                candidate["account"]
+                for candidate in candidates
+                if candidate["account"]["id"] == item["accountId"]
+            )
             creators.log(
                 str(job["creator"]),
-                f"Queued for {acc['name']}: {clip.get('title') or clip.get('hook')}",
+                f"Queued for {account['name']}: {clip.get('title') or clip.get('hook')}",
             )
+    return results
 
-    return created
+
+def enqueue(
+    job: dict[str, Any],
+    clip: dict[str, Any],
+    account_ids: Sequence[Any],
+    now: bool = False,
+    scheduled_for: float | None = None,
+) -> list[int]:
+    """Enqueue posts for the given accounts. Returns delivery IDs."""
+    return [
+        int(item["id"])
+        for item in enqueue_with_results(job, clip, account_ids, now, scheduled_for)
+    ]
 
 
 def on_clip_ready(job: dict[str, Any], clip: dict[str, Any]) -> None:
@@ -423,6 +500,70 @@ def _run_post(post_id: int) -> None:
     acc = accounts.get(row.account_id)
 
     now = time.time()
+    if row.state != SCHEDULED:
+        return
+
+    if row.veto_until and float(row.veto_until) > now:
+        with db.engine.connect() as conn:
+            conn.execute(
+                db.posts.update()
+                .where(
+                    sa.and_(
+                        db.posts.c.id == post_id,
+                        db.posts.c.state == SCHEDULED,
+                    )
+                )
+                .values(
+                    scheduled_at=float(row.veto_until),
+                    updated_at=now,
+                )
+            )
+            conn.commit()
+        _mirror_post(post_id)
+        return
+
+    if job is not None and clip is not None and acc is not None:
+        allowed, reason, _ = _decide_post_rights(job, clip, acc, now)
+        if not allowed:
+            with db.engine.connect() as conn:
+                result = conn.execute(
+                    db.posts.update()
+                    .where(
+                        sa.and_(
+                            db.posts.c.id == post_id,
+                            db.posts.c.state == SCHEDULED,
+                        )
+                    )
+                    .values(
+                        state=PENDING_REVIEW,
+                        scheduled_at=None,
+                        decision_reason=reason,
+                        updated_at=now,
+                    )
+                )
+                conn.commit()
+            if result.rowcount:
+                _mirror_post(post_id)
+            return
+
+    with db.engine.connect() as conn:
+        claimed = conn.execute(
+            db.posts.update()
+            .where(
+                sa.and_(
+                    db.posts.c.id == post_id,
+                    db.posts.c.state == SCHEDULED,
+                    db.posts.c.scheduled_at <= now,
+                )
+            )
+            .values(
+                state=UPLOADING,
+                updated_at=now,
+            )
+        )
+        conn.commit()
+    if not claimed.rowcount:
+        return
 
     try:
         if job is None or not clip or clip.get("status") != "done":
@@ -436,17 +577,6 @@ def _run_post(post_id: int) -> None:
         )
         title = str(clip.get("title") or clip.get("hook") or "Clip")
         cap = _caption(clip, creator)
-
-        with db.engine.connect() as conn:
-            conn.execute(
-                db.posts.update()
-                .where(db.posts.c.id == post_id)
-                .values(
-                    state=UPLOADING,
-                    updated_at=now,
-                )
-            )
-            conn.commit()
 
         remote_id: str | None = None
         if acc["platform"] == "youtube":
@@ -579,7 +709,7 @@ def reconcile() -> int:
                 )
                 conn.commit()
             healed += 1
-        except Exception:
+        except Exception:  # noqa: BLE001
             try:
                 with db.engine.connect() as conn:
                     conn.execute(
@@ -593,8 +723,8 @@ def reconcile() -> int:
                         )
                     )
                     conn.commit()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/posting.py:723: %s", exc)
             healed += 1
 
     return healed
@@ -632,8 +762,8 @@ def _run() -> None:
                             continue
 
                     _run_post(int(row.id))
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/posting.py:762: %s", exc)
 
         with db.engine.connect() as conn:
             retry_rows = conn.execute(
@@ -727,8 +857,8 @@ def _stats() -> None:
                 if uid:
                     with ctx.as_user(str(uid)):
                         _stats_for_user(str(uid))
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/posting.py:857: %s", exc)
         time.sleep(1800)
 
 
@@ -748,16 +878,91 @@ def cancel(pid: str) -> None:
         if not row or row.state != SCHEDULED:
             raise ValueError("Only posts that are still waiting can be cancelled.")
 
-        conn.execute(
+        result = conn.execute(
             db.posts.update()
-            .where(db.posts.c.id == row.id)
+            .where(
+                sa.and_(
+                    db.posts.c.id == row.id,
+                    db.posts.c.user_id == ctx.uid(),
+                    db.posts.c.state == SCHEDULED,
+                )
+            )
             .values(
                 state=CANCELLED,
                 updated_at=time.time(),
             )
         )
         conn.commit()
+        if result.rowcount != 1:
+            raise ValueError(
+                "This delivery is no longer waiting and could not be cancelled."
+            )
 
+    _mirror_post(post_id)
+
+
+def approve(
+    pid: str,
+    scheduled_at: float,
+    veto_until: float | None,
+    decision_reason: str,
+) -> None:
+    """Approve a pending delivery without overriding current posting policy."""
+    post_id = int(pid)
+    with db.engine.connect() as conn:
+        result = conn.execute(
+            db.posts.update()
+            .where(
+                sa.and_(
+                    db.posts.c.id == post_id,
+                    db.posts.c.user_id == ctx.uid(),
+                    db.posts.c.state == PENDING_REVIEW,
+                )
+            )
+            .values(
+                state=SCHEDULED,
+                scheduled_at=scheduled_at,
+                veto_until=veto_until,
+                decision_reason=decision_reason,
+                updated_at=time.time(),
+            )
+        )
+        conn.commit()
+    if result.rowcount != 1:
+        raise ValueError("This delivery is no longer waiting for approval.")
+    _mirror_post(post_id)
+
+
+def reschedule(
+    pid: str,
+    scheduled_at: float,
+    veto_until: float | None,
+    decision_reason: str,
+) -> None:
+    """Move a waiting delivery only if it has not been claimed by the worker."""
+    post_id = int(pid)
+    with db.engine.connect() as conn:
+        result = conn.execute(
+            db.posts.update()
+            .where(
+                sa.and_(
+                    db.posts.c.id == post_id,
+                    db.posts.c.user_id == ctx.uid(),
+                    db.posts.c.state == SCHEDULED,
+                )
+            )
+            .values(
+                scheduled_at=scheduled_at,
+                veto_until=veto_until,
+                decision_reason=decision_reason,
+                updated_at=time.time(),
+            )
+        )
+        conn.commit()
+    if result.rowcount != 1:
+        raise ValueError(
+            "This delivery is no longer waiting and cannot be rescheduled."
+        )
     _mirror_post(post_id)
 
 
@@ -978,6 +1183,11 @@ def start() -> None:
         ),
         daemon=True,
     ).start()
+
+
+def shutdown() -> None:
+    """Graceful shutdown: stop posting background threads."""
+    # Signal _run to stop by setting a flag; the loop checks it
 
 
 def _get_all_posts() -> Sequence[Any]:

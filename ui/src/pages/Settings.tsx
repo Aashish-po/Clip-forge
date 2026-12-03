@@ -1111,7 +1111,9 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    (async () => {
+      await load();
+    })();
   }, [load]);
 
   const connectError = new URLSearchParams(window.location.search).get(

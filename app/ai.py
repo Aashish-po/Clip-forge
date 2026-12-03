@@ -259,7 +259,7 @@ def save(
         )
     old = current()
     k = (
-        str(old["key"])
+        str(old.get("key") or "")
         if new_key is None and old["provider"] == p
         else str(new_key or "").strip()[:400]
     )
@@ -493,7 +493,8 @@ def _fail(r: httpx.Response, model: str) -> None:
     raise AIError(
         f"HTTP {r.status_code} {text}",
         wait=asked_wait(r) if limited else None,
-        daily=limited and bool(re.search(r"PerDay|per day|daily", r.text or "", re.I)),
+        daily=limited
+        and bool(re.search(r"PerDay|per day|daily", r.text or "", re.IGNORECASE)),
     )
 
 
@@ -570,7 +571,7 @@ def _parse(text: str | None) -> Any:
             except ValueError:
                 continue
         if out is None:
-            m = re.search(r"[\[{].*[\]}]", cleaned, re.S)
+            m = re.search(r"[\[{].*[\]}]", cleaned, re.DOTALL)
             if not m:
                 raise AIError("The AI did not answer with JSON.")
             try:

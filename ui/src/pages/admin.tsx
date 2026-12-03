@@ -71,7 +71,9 @@ export default function Admin() {
   }, []);
 
   useEffect(() => {
-    void loadAdminData();
+    (async () => {
+      await loadAdminData();
+    })();
   }, [loadAdminData]);
 
   const handleToggleDisabled = async (u: AdminUserRow) => {

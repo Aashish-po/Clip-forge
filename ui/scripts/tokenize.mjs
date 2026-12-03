@@ -39,7 +39,7 @@ for (const file of walk(ROOT)) {
   let src = readFileSync(file, "utf8");
   const orig = src;
   for (const [hex, tok] of MAP) {
-    const re = new RegExp("\\[#?" + hex.replace("#", "") + "\\]", "gi");
+    const _re = new RegExp("\\[#?" + hex.replace("#", "") + "\\]", "gi");
     // text color
     src = src.replace(new RegExp("text-\\[" + hex + "\\]", "gi"), `text-${tok}`);
     src = src.replace(new RegExp("bg-\\[" + hex + "\\]", "gi"), `bg-${tok}`);

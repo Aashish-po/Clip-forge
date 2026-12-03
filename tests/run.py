@@ -101,6 +101,10 @@ def main() -> int:
             ("hashtags made without an AI", ["tests/test_hashtags.py"]),
             ("live recording stops and empty stream URLs", ["tests/test_live.py"]),
             (
+                "live manual request persistence",
+                ["-m", "pytest", "-q", "tests/test_live_request_persistence.py"],
+            ),
+            (
                 "long logs, the machine monitor, failed recordings, admin day totals",
                 ["tests/test_robustness.py"],
             ),
@@ -141,6 +145,14 @@ def main() -> int:
                 ["-m", "pytest", "-q", "tests/test_policy.py"],
             ),
             (
+                "delivery approval, rescheduling, and worker races",
+                ["-m", "pytest", "-q", "tests/test_posting_transitions.py"],
+            ),
+            (
+                "real UI workflow API acceptance",
+                ["-m", "pytest", "-q", "tests/test_ui_workflow_api.py"],
+            ),
+            (
                 "server security",
                 ["-m", "pytest", "-q", "tests/test_server_security.py"],
             ),
@@ -166,6 +178,7 @@ def main() -> int:
             print(f"\n=== {name} ===", flush=True)
             r = subprocess.run(
                 [sys.executable, *args],
+                check=False,
                 cwd=ROOT,
                 env=env,
                 capture_output=True,

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { apiFetch } from "../lib/api";
+import { apiFetch, usePoll } from "../lib/api";
 import {
   type ClipItem,
   clipKey,
@@ -10,6 +10,7 @@ import {
   clipScore,
 } from "../lib/clips";
 import { Badge } from "../components/Badge";
+import PostClipsDialog from "../components/PostClipsDialog";
 import { EmptyState, PageHeader } from "../components/ui";
 
 interface InboxResponse {
@@ -17,34 +18,23 @@ interface InboxResponse {
 }
 
 export function InboxPage() {
-  const [clips, setClips] = useState<ClipItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [statusMsg, setStatusMsg] = useState<string>("");
-  const [loadError, setLoadError] = useState<string>("");
+  const [postTargets, setPostTargets] = useState<ClipItem[] | null>(null);
   const navigate = useNavigate();
 
-  const loadData = useCallback(async () => {
-    try {
-      const inboxData = await apiFetch<InboxResponse>("/api/inbox");
-      setClips(Array.isArray(inboxData.clips) ? inboxData.clips : []);
-      setLoadError("");
-    } catch (err: unknown) {
-      setLoadError(err instanceof Error ? err.message : "Could not load review clips.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadData();
-    const interval = setInterval(() => {
-      void loadData();
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [loadData]);
+  const {
+    data: pollData,
+    loading: pollIsLoading,
+    error: loadError,
+    reload,
+  } = usePoll(
+    (signal) => apiFetch<InboxResponse>("/api/inbox", { signal }),
+    5000,
+  );
+  const clips = Array.isArray(pollData?.clips) ? pollData.clips : [];
 
   const toggleSelect = (key: string) => {
     setSelectedIds((prev) =>
@@ -67,6 +57,13 @@ export function InboxPage() {
     clipId: string,
     action: "reject" | "post",
   ) => {
+    if (action === "post") {
+      const target = clips.find(
+        (item) => item.jobId === jobId && item.clipId === clipId,
+      );
+      if (target) setPostTargets([target]);
+      return;
+    }
     const key = clipKey(jobId, clipId);
     setActionLoading(`${key}-${action}`);
     setErrorMsg("");
@@ -77,10 +74,8 @@ export function InboxPage() {
         { method: "POST" },
       );
       setSelectedIds((prev) => prev.filter((id) => id !== key));
-      setStatusMsg(
-        action === "post" ? "Clip queued for posting." : "Clip rejected.",
-      );
-      await loadData();
+      setStatusMsg("Clip rejected.");
+      reload();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Action failed");
     } finally {
@@ -90,31 +85,38 @@ export function InboxPage() {
 
   const handleBulkAction = async (action: "reject" | "post") => {
     if (selectedIds.length === 0) return;
+    const targets = clips.filter((c) =>
+      selectedIds.includes(clipKey(c.jobId, c.clipId)),
+    );
+    if (action === "post") {
+      setPostTargets(targets);
+      return;
+    }
     setActionLoading(`bulk-${action}`);
     setErrorMsg("");
     setStatusMsg("");
-    try {
-      const targets = clips.filter((c) =>
-        selectedIds.includes(clipKey(c.jobId, c.clipId)),
-      );
-      for (const item of targets) {
+    const succeeded: string[] = [];
+    const failures: string[] = [];
+    for (const item of targets) {
+      try {
         await apiFetch(
           `/api/jobs/${encodeURIComponent(item.jobId)}/clips/${encodeURIComponent(item.clipId)}/${action}`,
-          { method: "POST" },
+          { method: "POST", body: JSON.stringify({}) },
+        );
+        succeeded.push(clipKey(item.jobId, item.clipId));
+      } catch (err: unknown) {
+        failures.push(
+          `${item.title || "Clip"}: ${err instanceof Error ? err.message : "Action failed"}`,
         );
       }
-      setSelectedIds([]);
-      setStatusMsg(
-        action === "post"
-          ? `Queued ${targets.length} clip(s) for posting.`
-          : `Rejected ${targets.length} clip(s).`,
-      );
-      await loadData();
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Bulk action failed");
-    } finally {
-      setActionLoading(null);
     }
+    setSelectedIds((previous) =>
+      previous.filter((id) => !succeeded.includes(id)),
+    );
+    if (succeeded.length) setStatusMsg(`Rejected ${succeeded.length} clip(s).`);
+    if (failures.length) setErrorMsg(failures.join(" "));
+    reload();
+    setActionLoading(null);
   };
 
   const handleShare = async (e: React.MouseEvent, item: ClipItem) => {
@@ -140,9 +142,16 @@ export function InboxPage() {
     }
   };
 
-  if (loading) {
-    return <div className="p-10 text-sm text-fg-muted" role="status">Loading inbox…</div>;
+  if (pollIsLoading) {
+    return (
+      <div className="p-10 text-sm text-fg-muted" role="status">
+        Loading inbox…
+      </div>
+    );
   }
+
+  // Use polled data if available, fall back to manual load state
+  const displayedClips = pollData?.clips ?? clips;
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-6 text-left w-full box-border space-y-6">
@@ -150,12 +159,8 @@ export function InboxPage() {
         title="Inbox"
         subtitle="Review ready clips generated from your source videos."
         actions={
-          clips.length > 0 && (
-            <button
-              type="button"
-              onClick={selectAll}
-              className="btn-secondary"
-            >
+          clips.length > 0 && selectedIds.length > 0 && (
+            <button type="button" onClick={selectAll} className="btn-secondary">
               {selectedIds.length === clips.length
                 ? "Deselect All"
                 : "Select All"}
@@ -178,12 +183,27 @@ export function InboxPage() {
 
       {loadError && (
         <div className="notice error" role="alert" style={{ maxWidth: "none" }}>
-          <p>{clips.length ? `Could not refresh the inbox: ${loadError}` : `Could not load inbox: ${loadError}`}</p>
-          <button type="button" className="btn-secondary mt-2" onClick={() => { setLoading(true); void loadData(); }}>Retry inbox</button>
+          <p>
+            {displayedClips.length
+              ? `Could not refresh the inbox: ${loadError}`
+              : `Could not load inbox: ${loadError}`}
+          </p>
+          {/* Polling-driven auto-retry: usePoll keeps retrying; reload() re-fetches immediately */}
+          {loadError && (
+            <button
+              type="button"
+              className="btn-secondary mt-2"
+              onClick={() => {
+                void reload();
+              }}
+            >
+              Retry inbox
+            </button>
+          )}
         </div>
       )}
 
-      {clips.length === 0 && loadError ? null : clips.length === 0 ? (
+      {displayedClips.length === 0 && loadError ? null : displayedClips.length === 0 ? (
         <EmptyState
           title="Inbox is empty"
           action={
@@ -196,11 +216,12 @@ export function InboxPage() {
             </button>
           }
         >
-          No clips waiting for review. Add a video link or process jobs to generate clips.
+          No clips waiting for review. Add a video link or process jobs to
+          generate clips.
         </EmptyState>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 pb-24">
-          {clips.map((item) => {
+          {displayedClips.map((item) => {
             const key = clipKey(item.jobId, item.clipId);
             const isSelected = selectedIds.includes(key);
             const durationSec = Math.round(
@@ -213,9 +234,10 @@ export function InboxPage() {
               <article
                 key={key}
                 aria-label={item.title || "Clip"}
-                className={`bg-surface-2 border-2 rounded-xl overflow-hidden flex flex-col transition-colors ${
+                className={`bg-surface-2 border-2 rounded-xl overflow-hidden flex flex-col transition-colors focus-visible:border-primary-500 focus-visible:outline-none ${
                   isSelected ? "border-primary-500" : "border-line"
                 }`}
+                tabIndex={0}
               >
                 <div className="relative h-44 bg-black">
                   {thumbUrl && (
@@ -268,7 +290,12 @@ export function InboxPage() {
                 <div className="p-4 flex flex-col flex-1 justify-between">
                   <div>
                     <label className="mb-2 inline-flex items-center gap-2 text-xs text-fg-secondary">
-                      <input type="checkbox" aria-label={`Select ${item.title || "clip"}`} checked={isSelected} onChange={() => toggleSelect(key)} />
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${item.title || "clip"}`}
+                        checked={isSelected}
+                        onChange={() => toggleSelect(key)}
+                      />
                       Select clip
                     </label>
                     <div className="flex items-center justify-between text-xs text-fg-secondary mb-1">
@@ -304,11 +331,11 @@ export function InboxPage() {
                       }
                       className="flex-1 py-2 px-3 bg-primary-400 border-none rounded-md text-ink hover:bg-primary-hover text-xs font-semibold disabled:opacity-50 transition-colors"
                     >
-                      Post / Schedule
+                      Post
                     </button>
                   </div>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
@@ -345,7 +372,7 @@ export function InboxPage() {
                 borderRadius: "var(--r-pill)",
               }}
             >
-              Post / Schedule Selected
+              Post Selected
             </button>
             <button
               type="button"
@@ -356,6 +383,21 @@ export function InboxPage() {
             </button>
           </div>
         </div>
+      )}
+      {postTargets && (
+        <PostClipsDialog
+          clips={postTargets}
+          onCancel={() => setPostTargets(null)}
+          onComplete={(successfulKeys, summary, failures) => {
+            setSelectedIds((previous) =>
+              previous.filter((id) => !successfulKeys.includes(id)),
+            );
+            if (successfulKeys.length) setStatusMsg(summary);
+            setErrorMsg(failures.join(" "));
+            setPostTargets(null);
+            reload();
+          }}
+        />
       )}
     </div>
   );

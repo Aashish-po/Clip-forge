@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import calendar
 import json
+import logging
 import re
 import threading
 import time
@@ -17,6 +18,8 @@ from urllib.parse import urlparse
 import httpx
 
 from . import creators, ctx
+
+logger = logging.getLogger(__name__)
 
 UA: dict[str, str] = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
@@ -57,7 +60,7 @@ def _get(
 def _meta(html: str, prop: str) -> str:
     """Extract a decoded OpenGraph or meta content attribute from HTML."""
     match = re.search(
-        r'<meta[^>]+(?:property|name)="%s"[^>]+content="([^"]*)"' % re.escape(prop),
+        rf'<meta[^>]+(?:property|name)="{re.escape(prop)}"[^>]+content="([^"]*)"',
         html,
     )
     return match.group(1).replace("&amp;", "&") if match else ""
@@ -171,7 +174,7 @@ def _fetch(url: str, plat: str) -> dict[str, Any]:
 
     try:
         out["pic"] = _picture(str(out.pop("pic_url") or ""))
-    except Exception:
+    except Exception:  # noqa: BLE001
         out["pic"] = None
 
     _cache[url] = (time.time(), out)
@@ -234,8 +237,8 @@ def _twitch_live(login: str, offline: dict[str, Any]) -> dict[str, Any]:
     if isinstance(created_at, str) and created_at:
         try:
             started = calendar.timegm(time.strptime(created_at, "%Y-%m-%dT%H:%M:%SZ"))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/profiles.py:237: %s", exc)
 
     return {
         "live": True,
@@ -348,8 +351,8 @@ def live_now(platform: str, url: str) -> dict[str, Any]:
         if isinstance(raw_time, str) and raw_time:
             try:
                 started = calendar.timegm(time.strptime(raw_time, "%Y-%m-%d %H:%M:%S"))
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/profiles.py:351: %s", exc)
         return {
             "live": True,
             "viewers": raw_ls.get("viewer_count"),
@@ -384,8 +387,8 @@ def live_now(platform: str, url: str) -> dict[str, Any]:
                 started=meta.get("release_timestamp") or meta.get("timestamp"),
                 embed=meta.get("id") or vid,
             )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/profiles.py:387: %s", exc)
         return result
 
     if platform == "Twitch":
@@ -393,8 +396,8 @@ def live_now(platform: str, url: str) -> dict[str, Any]:
         if re.fullmatch(r"\w{2,40}", login):
             try:
                 return _twitch_live(login, offline)
-            except Exception:  # noqa: BLE001 - fall back to yt_dlp probe
-                pass
+            except Exception as exc:  # noqa: BLE001 - fall back to yt_dlp probe
+                logger.debug("Ignored exception at app/profiles.py:396: %s", exc)
         try:
             meta = _ydl_info(clean_url)
         except Exception:  # noqa: BLE001
@@ -514,8 +517,8 @@ def _profiles(
 
         try:
             entry.update(live_futures[key_str].result(timeout=30))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/profiles.py:517: %s", exc)
 
         entry["live_at"] = now
         updated[key_str] = entry
@@ -567,8 +570,8 @@ def refresh(cid: str, force: bool = False) -> None:
                         cid, creator, old_profiles, live_futures, force, now
                     )
                 creators.set_profiles(cid, updated, _clean_name(creator))
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/profiles.py:570: %s", exc)
             finally:
                 with _lock:
                     _busy.discard(key)

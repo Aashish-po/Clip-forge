@@ -3,12 +3,13 @@ the next start, before anything is open. Uses its own temporary folders; nothing
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
 from fastapi.testclient import TestClient
-import shutil
 
 base = Path(tempfile.mkdtemp(prefix="clipgrid-test-"))
 old = base / "old"
@@ -26,7 +27,7 @@ os.environ["CLIPGRID_ACCOUNTS"] = "0"
 os.environ["CLIPGRID_PUBLIC_URL"] = "http://127.0.0.1:8090"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import config, db, load, server, storage  # noqa: E402
+from app import config, db, load, server, storage
 
 db.init()
 fails = []
@@ -90,7 +91,7 @@ check("the dashboard is told too", c.get("/api/status").json()["disk_full"], Tru
 load._state.update(disk_free=99.0)
 
 # ---- choosing another folder
-put = lambda body: c.put("/api/storage", json=body, headers=ORIGIN)  # noqa: E731
+put = lambda body: c.put("/api/storage", json=body, headers=ORIGIN)
 check("no folder given", put({"path": ""}).status_code, 400)
 check("not a whole path", put({"path": "videos"}).status_code, 400)
 check("the same folder", put({"path": str(old)}).status_code, 400)

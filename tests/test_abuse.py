@@ -112,7 +112,8 @@ check(
 )
 
 # ---- confirm the email the way the server would after the link is clicked, then try bad options
-import os, subprocess  # noqa: E401,E402
+import os
+import subprocess
 
 uid = c.get("/api/auth/me").json()["user"]["id"]
 subprocess.run(
@@ -234,7 +235,7 @@ check(
 )
 
 # ---- the visitor address: a header anyone can send must not let them dodge rate limits
-import subprocess  # noqa: E402
+import subprocess
 
 probe = """
 import os
@@ -248,7 +249,11 @@ print(server._ip(R("203.0.113.9", {"cf-connecting-ip": "1.2.3.4"})),
       server._ip(R("10.0.0.2", {"x-forwarded-for": "198.51.100.7", "cf-connecting-ip": "1.2.3.4"})))
 """
 got = subprocess.run(
-    [sys.executable, "-c", probe], cwd=sys.argv[2], capture_output=True, text=True
+    [sys.executable, "-c", probe],
+    check=False,
+    cwd=sys.argv[2],
+    capture_output=True,
+    text=True,
 ).stdout.split()
 check(
     "a forged visitor header is ignored, the CDN's is used",
@@ -278,7 +283,11 @@ for trust, peer, h in cases:
 print(" ".join(out))
 """
 got_xff = subprocess.run(
-    [sys.executable, "-c", probe_xff], cwd=sys.argv[2], capture_output=True, text=True
+    [sys.executable, "-c", probe_xff],
+    check=False,
+    cwd=sys.argv[2],
+    capture_output=True,
+    text=True,
 ).stdout.split()
 check(
     "the rightmost forwarded hop is believed only from a private proxy",
@@ -314,7 +323,11 @@ seen.append(str(captured.get("proxy_headers")))
 print(" ".join(seen))
 """
 got_uvi = subprocess.run(
-    [sys.executable, "-c", probe_uvi], cwd=sys.argv[2], capture_output=True, text=True
+    [sys.executable, "-c", probe_uvi],
+    check=False,
+    cwd=sys.argv[2],
+    capture_output=True,
+    text=True,
 ).stdout.split()[-3:]
 check(
     "uvicorn proxy_headers does not rewrite the client to a forged leftmost hop",

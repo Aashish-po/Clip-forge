@@ -1,5 +1,6 @@
 """Manages irreversible deletion of clips, creators, and user accounts. Each operation confirms no active work prevents deletion."""
 
+import logging
 import shutil
 import time
 import zipfile
@@ -8,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from . import auth, config, creators, ctx, db, jobs, live, usage
+
+logger = logging.getLogger(__name__)
 
 
 class Busy(Exception):
@@ -195,8 +198,8 @@ def delete_account(uid: str) -> dict[str, Any]:
         from . import accounts
 
         accounts._settings_mem.pop(uid, None)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Ignored exception at app/account.py:198: %s", exc)
     from . import posting
 
     posting.forget(uid)  # scheduled posts must not outlive the account that owns them

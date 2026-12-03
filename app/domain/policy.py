@@ -44,7 +44,7 @@ def max_level(rights: Rights, platform: str) -> Level:
 
 def clamp_level(req: Level, rights: Rights, platform: str) -> Level:
     cap = max_level(rights, platform)
-    return req if req <= cap else cap
+    return min(req, cap)
 
 
 @dataclass

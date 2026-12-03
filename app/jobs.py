@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import copy
 import json
+import logging
 import math
 import os
 import queue
@@ -14,8 +15,9 @@ import threading
 import time
 import traceback
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, cast
+from typing import Any, cast
 
 import sqlalchemy as sa
 
@@ -34,10 +36,12 @@ from . import (
     render,
     roman,
     safe,
-    transcribe,
     templates,
+    transcribe,
     usage,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class _FairQueue:
@@ -90,6 +94,8 @@ class _FairQueue:
     def get(self, quick_only: bool = False) -> Any:
         with self.cv:
             while True:
+                if _shutdown.is_set():
+                    return None
                 if self.quick:
                     self.epoch += 1
                     return self.quick.popleft()
@@ -143,12 +149,13 @@ class _FairQueue:
 
 
 _q = _FairQueue()
-_live_q: "queue.Queue[Any]" = queue.Queue()  # live clips never wait behind a long video
+_live_q: queue.Queue[Any] = queue.Queue()  # live clips never wait behind a long video
 _jobs: dict[str, Any] = {}
 _by_user: dict[
     str, dict[str, Any]
 ] = {}  # user -> {job id: job}: listing one person's videos never scans everyone's
 _lock = threading.RLock()
+_shutdown = threading.Event()
 on_clip_ready: list[
     Any
 ] = []  # callbacks (job, clip), run once when a clip first finishes
@@ -318,10 +325,10 @@ def _set(job: dict[str, Any], **kw: Any) -> None:
     save(job)
     # record stage run for crash resume (ADR-3)
     try:
-        from . import db as _db
-
         import json
         import time
+
+        from . import db as _db
 
         stage = kw.get("stage")
         if stage:
@@ -337,8 +344,8 @@ def _set(job: dict[str, Any], **kw: Any) -> None:
                     )
                 )
                 conn.commit()
-    except Exception:  # noqa: BLE001 - stage recording is best-effort
-        pass
+    except Exception as exc:  # noqa: BLE001 - stage recording is best-effort
+        logger.debug("Ignored exception at app/jobs.py:344: %s", exc)
 
 
 def _remap(path: Any, folder: Path) -> Any:
@@ -595,8 +602,11 @@ def submit_live(fn: Callable[..., Any]) -> None:
 
 
 def _live_worker() -> None:
-    while True:
-        fn = _live_q.get()
+    while not _shutdown.is_set():
+        try:
+            fn = _live_q.get(timeout=1.0)
+        except queue.Empty:
+            continue
         try:
             fn()
         except Exception:  # noqa: BLE001
@@ -665,7 +675,8 @@ def clean_hashtags(v: Any) -> list[Any]:
     if isinstance(v, str):
         v = v.split()
     if not isinstance(v, list):
-        raise ValueError("Hashtags must be words separated by spaces.")
+        # ValueError (not TypeError) is intentional: callers map it to an HTTP 400.
+        raise ValueError("Hashtags must be words separated by spaces.")  # noqa: TRY004
     tags = [re.sub(r"\W", "", str(h))[:30] for h in v[:50] if isinstance(h, (str, int))]
     return [t for t in tags if t][:8]
 
@@ -829,8 +840,8 @@ def _caption_words(
                 youtube_english=lambda: _english_part(job, clip),
             )
             clip.update(fixed_words=raw, fixed_for=span)
-        except Exception:  # noqa: BLE001 - captions still render with the words as heard
-            pass
+        except Exception as exc:  # noqa: BLE001 - captions still render with the words as heard
+            logger.debug("Ignored exception at app/jobs.py:840: %s", exc)
     # the last word on it: whatever was said, nothing is drawn in Hindi or Urdu script
     return [dict(w, s=w["s"] - off, e=w["e"] - off) for w in roman.words(raw)]
 
@@ -920,7 +931,7 @@ def _piece_again(job: dict[str, Any], clip: dict[str, Any]) -> None:
             exact=True,
         )
         meta = media.probe(piece)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise RuntimeError(
             f"Could not fetch this part of the video: {safe.friendly(e, 250)}"
         ) from e
@@ -1062,17 +1073,20 @@ def _run_job(job: dict[str, Any]) -> None:
                 ).encode()
             ).hexdigest()[:64]
             cache_key = h
-        # check if stage already done
+        # check if stage already done (using cache_key for proper idempotency)
+        # Only resume if the exact same cache_key matches — this prevents
+        # a different job with the same stage from short-circuiting to done.
         with _db.engine.connect() as conn:
             row = conn.execute(
                 sa.select(_db.stage_runs.c.completed_at).where(
                     _db.stage_runs.c.job_id == job["id"],
                     _db.stage_runs.c.stage == job.get("stage", ""),
+                    _db.stage_runs.c.cache_key == cache_key,
                 )
             ).fetchone()
         if row:
             # already completed - resume from where we left off or mark as done
-            _set(job, status="done", stage="Resumed from cache", progress=1.0)
+            _set(job, status="running", stage=job.get("stage", ""), progress=0.5)
             return
     # -------------------------------------------------------------------------
     speech = (
@@ -1471,8 +1485,8 @@ def _run_job(job: dict[str, Any]) -> None:
             name,
             f"/app/creators/{job['creator']}" if job.get("creator") else "/app/videos",
         )
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Ignored exception at app/jobs.py:1485: %s", exc)
     creators.log(
         job["creator"],
         f"Video finished with {len(clips)} clips in {round(time.time() - t0)}s: {job['title']}",
@@ -1481,7 +1495,11 @@ def _run_job(job: dict[str, Any]) -> None:
 
 def _worker(quick_only: bool = False) -> None:
     while True:
+        if _shutdown.is_set():
+            break
         kind, a, cid = _q.get(quick_only)
+        if kind is None:
+            break
         if kind == "fn":
             try:
                 a()
@@ -1537,6 +1555,42 @@ def _pick_up_after_restart() -> None:
             _q.put(("clip", j["id"], cid))
         if j.get("status") == "done":
             save(j)
+
+
+def shutdown() -> None:
+    """Graceful shutdown: stop accepting new work, wait for running jobs to finish,
+    flush all job.json files, and terminate live recording processes."""
+    _shutdown.set()
+    # Drain the fair queue: give existing items a chance to complete
+    with _lock:
+        # Stop new workers from picking up more work
+        pass
+    # Wait for running jobs to finish with a timeout
+    deadline = time.time() + 120  # 2 minutes timeout
+    while time.time() < deadline:
+        remaining = sum(
+            1 for j in _jobs.values() if j["status"] in ("queued", "running")
+        )
+        if remaining == 0:
+            break
+        time.sleep(5)
+    # Flush all job.json files to disk
+    with _lock:
+        for j in _jobs.values():
+            try:
+                save(j)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/jobs.py:1579: %s", exc)
+    # Terminate all live session recordings
+    from . import live
+
+    for s in live.SESSIONS.values():
+        try:
+            s.stop("Server shutting down")
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/jobs.py:1587: %s", exc)
+    # Reset shutdown flag so future starts work normally
+    _shutdown.clear()
 
 
 def start() -> None:

@@ -8,6 +8,7 @@ import { deepEqual, lookOf, setIn, type ClipLook } from "../lib/look";
 import StyleLibrary from "../components/StyleLibrary";
 import { useTemplates } from "../lib/useTemplates";
 import type { StyleTemplate } from "../lib/templates";
+import { useUnsavedChanges } from "../lib/useUnsavedChanges";
 
 interface ClipItem {
   id: string;
@@ -105,6 +106,7 @@ export default function Studio() {
   // The look of the clip being edited, and the clip it belongs to
   const [looks, setLooks] = useState<StatusLooks>({});
   const [selectedClipId, setSelectedClipId] = useState<string>("");
+  const [styleDirty, setStyleDirty] = useState(false);
   const [look, setLook] = useState<ClipLook>({ ...DEFAULT_LOOK });
   const [saved, setSaved] = useState<ClipLook>({ ...DEFAULT_LOOK });
   const [applying, setApplying] = useState(false);
@@ -130,74 +132,122 @@ export default function Studio() {
     })();
   }, []);
 
-  const loadJob = useCallback(async (id: string) => {
-    if (!id) return null;
-    setLoading(true);
-    setError("");
-    setStatusNote("");
-    try {
-      const data = await apiFetch<JobDetail>(
-        `/api/jobs/${encodeURIComponent(id)}`,
-      );
-      setJob(data);
-      setSelectedJobId(data.id || id);
-      // Open the selected clip on its own trim range.
-      const first = (data.clips || [])[0] || null;
-      setClipStart(first?.start ?? 0);
-      setClipEnd(first?.end ?? data.duration ?? 60);
-      setSelectedClipId(first?.id || "");
-      setLook(lookOf(first));
-      setSaved(lookOf(first));
-      return data;
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to load job";
-      setError(message);
-      return null;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadJob = useCallback(
+    async (id: string, requestedClipId = "", signal?: AbortSignal) => {
+      if (!id) return null;
+      setLoading(true);
+      setError("");
+      setStatusNote("");
+      try {
+        const data = await apiFetch<JobDetail>(
+          `/api/jobs/${encodeURIComponent(id)}`,
+          { signal },
+        );
+        if (signal?.aborted) return null;
+        setJob(data);
+        setSelectedJobId(data.id || id);
+        const clips = data.clips || [];
+        const selected = requestedClipId
+          ? clips.find((item) => item.id === requestedClipId) || null
+          : clips[0] || null;
+        if (requestedClipId && !selected) {
+          setSelectedClipId("");
+          setError("That clip is no longer available. Choose another clip.");
+          return data;
+        }
+        setClipStart(selected?.start ?? 0);
+        setClipEnd(selected?.end ?? data.duration ?? 60);
+        setSelectedClipId(selected?.id || "");
+        setLook(lookOf(selected));
+        setSaved(lookOf(selected));
+        return data;
+      } catch (err: unknown) {
+        if (signal?.aborted) return null;
+        const message =
+          err instanceof Error ? err.message : "Failed to load job";
+        setJob(null);
+        setSelectedClipId("");
+        setError(message);
+        return null;
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [],
+  );
 
-  // The first job to open: the one the Library asked for, else the newest.
+  // Open the requested job and clip exactly; never substitute a different resource.
   const askedJob = searchParams.get("job");
+  const askedClip = searchParams.get("clip");
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
     void (async () => {
       try {
-        const jobs = await apiFetch<JobDetail[]>("/api/jobs");
+        const jobs = await apiFetch<JobDetail[]>("/api/jobs", {
+          signal: controller.signal,
+        });
         if (!active || !Array.isArray(jobs)) return;
         setRecentJobs(jobs);
-        const wanted =
-          askedJob && jobs.some((j) => j.id === askedJob)
-            ? askedJob
-            : jobs[0]?.id;
-        if (wanted) void loadJob(wanted);
-      } catch {
-        // Ignore job list load errors
+        if (askedClip && !askedJob) {
+          setJob(null);
+          setError(
+            "This clip link is missing its video. Open the clip again from your library.",
+          );
+          return;
+        }
+        if (askedJob && !jobs.some((item) => item.id === askedJob)) {
+          setJob(null);
+          setSelectedJobId("");
+          setError("That video is no longer available.");
+          return;
+        }
+        const wanted = askedJob || jobs[0]?.id;
+        if (wanted) {
+          await loadJob(wanted, askedClip || "", controller.signal);
+        } else {
+          setJob(null);
+          setSelectedJobId("");
+          setSelectedClipId("");
+          setError("Add or process a video before editing a clip.");
+        }
+      } catch (reason: unknown) {
+        if (!controller.signal.aborted) {
+          setJob(null);
+          setError(
+            reason instanceof Error ? reason.message : "Could not load videos.",
+          );
+        }
       }
     })();
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [askedJob, loadJob]);
+  }, [askedClip, askedJob, loadJob]);
 
   const handleSelectJob = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
-    setSelectedJobId(val);
-    void loadJob(val);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (val) next.set("job", val);
+      else next.delete("job");
+      next.delete("clip");
+      return next;
+    });
   };
 
   const clips = job?.clips ?? [];
   const clip = clips.find((c) => c.id === selectedClipId) ?? null;
 
-  /** Picking a clip loads its own look into the panel. */
+  /** URL navigation performs the change after the shared unsaved-change guard. */
   const selectClip = (picked: ClipItem) => {
-    setSelectedClipId(picked.id);
-    setLook(lookOf(picked));
-    setSaved(lookOf(picked));
-    setClipStart(picked.start ?? 0);
-    setClipEnd(picked.end ?? 60);
-    setStatusNote("");
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (job?.id) next.set("job", job.id);
+      next.set("clip", picked.id);
+      return next;
+    });
   };
 
   /** Has anything about the look changed since the clip was last made? */
@@ -207,6 +257,7 @@ export default function Studio() {
     !!clip &&
     (Math.abs(clipStart - (clip.start ?? 0)) > 0.05 ||
       Math.abs(clipEnd - (clip.end ?? 0)) > 0.05);
+  useUnsavedChanges(lookChanged || trimChanged || styleDirty);
 
   /** Send the new look to the server, which makes the clip again. */
   const applyLook = async () => {
@@ -721,6 +772,7 @@ export default function Studio() {
             loadError={templates.error}
             onReload={templates.reload}
             onChange={templates.update}
+            onDirtyChange={setStyleDirty}
             clipLook={clip && !applying ? look.look : null}
             onApply={applyTemplate}
           />

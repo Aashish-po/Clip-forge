@@ -68,6 +68,7 @@ def _frames(path: str | Path, count: int = MAX_FRAMES) -> NDArray[np.uint8]:
                 "rawvideo",
                 "-",
             ],
+            check=False,
             capture_output=True,
             timeout=180,
         )
@@ -94,6 +95,7 @@ def _duration(path: str | Path) -> float:
                 "default=nw=1:nk=1",
                 str(path),
             ],
+            check=False,
             capture_output=True,
             text=True,
             timeout=60,
@@ -151,6 +153,7 @@ def _size(path: str | Path) -> tuple[int, int]:
             "default=nw=1",
             str(path),
         ],
+        check=False,
         capture_output=True,
         text=True,
         timeout=60,
@@ -299,6 +302,7 @@ def _full_frame(path: str | Path) -> NDArray[np.float32] | None:
                     "gray",
                     "-",
                 ],
+                check=False,
                 capture_output=True,
                 timeout=120,
             ).stdout
@@ -406,10 +410,10 @@ def _finish(
     # sure of it when the picture inside hardly moves while the game around it is racing
     conf = "high" if moving <= max(3.0, 0.25 * game) else "low"
     return {
-        "x": int(round(x0)),
-        "y": int(round(y0)),
-        "w": int(round(x1 - x0)),
-        "h": int(round(y1 - y0)),
+        "x": round(x0),
+        "y": round(y0),
+        "w": round(x1 - x0),
+        "h": round(y1 - y0),
         "corner": _corner(x0, y0, x1, y1, w, h),
         "score": found.get("score", 0.0),
         "conf": conf,
@@ -443,6 +447,7 @@ def _frame_jpeg(path: str | Path, width: int = 768) -> bytes:
                     "mjpeg",
                     "-",
                 ],
+                check=False,
                 capture_output=True,
                 timeout=120,
             ).stdout

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Check, Film, Link2, Upload } from "lucide-react";
 import { apiFetch, useSync } from "../lib/api";
 import { EmptyState, PageHeader } from "../components/ui";
+import { parseSource, SOURCE_LABEL } from "../lib/parseSource";
 
 interface ClipSummary {
   thumb?: string;
@@ -23,6 +24,9 @@ interface InboxResponse {
   clips?: InboxEntry[];
 }
 
+type Notice = { tone: "ok" | "error"; text: string } | null;
+type Busy = "url" | "upload" | null;
+
 const VIDEO_EXTENSIONS = [".mp4", ".mov", ".mkv", ".webm", ".m4v", ".ts", ".flv"];
 const ACCEPT = `video/*,${VIDEO_EXTENSIONS.join(",")}`;
 
@@ -32,49 +36,6 @@ function isVideoFile(file: File): boolean {
     VIDEO_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext))
   );
 }
-
-type SourceKind = "youtube" | "twitch" | "kick" | "direct" | "other";
-
-const SOURCE_LABEL: Record<SourceKind, string> = {
-  youtube: "YouTube",
-  twitch: "Twitch",
-  kick: "Kick",
-  direct: "Video file link",
-  other: "Link",
-};
-
-const hostIs = (host: string, domain: string) =>
-  host === domain || host.endsWith(`.${domain}`);
-
-/**
- * Validates and classifies what the user pasted. Unknown hosts are still
- * accepted ("other"), because the backend may support more sites than we list.
- */
-export function parseSource(raw: string): { kind: SourceKind; url: string } | null {
-  const text = raw.trim();
-  if (!text) return null;
-  const candidate = /^https?:\/\//i.test(text) ? text : `https://${text}`;
-  let parsed: URL;
-  try {
-    parsed = new URL(candidate);
-  } catch {
-    return null;
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (!host.includes(".")) return null;
-
-  let kind: SourceKind = "other";
-  if (hostIs(host, "youtube.com") || host === "youtu.be") kind = "youtube";
-  else if (hostIs(host, "twitch.tv")) kind = "twitch";
-  else if (hostIs(host, "kick.com")) kind = "kick";
-  else if (VIDEO_EXTENSIONS.some((ext) => parsed.pathname.toLowerCase().endsWith(ext)))
-    kind = "direct";
-
-  return { kind, url: parsed.toString() };
-}
-
-type Notice = { tone: "ok" | "error"; text: string } | null;
-type Busy = "url" | "upload" | null;
 
 const SETUP_STEPS = [
   {
@@ -133,7 +94,9 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    void loadData();
+    (async () => {
+      await loadData();
+    })();
   }, [loadData, syncVersion]);
 
   const uploadVideoFile = useCallback(
@@ -240,13 +203,12 @@ export default function Dashboard() {
     };
   });
 
-      const steps = [
-        !aiSetup.has_key,
-        !speechSetup.defaultInstalled,
-        jobs.length === 0
-      ];
-      const isFirstRun = steps.some(Boolean);
-
+  const steps = [
+    !aiSetup.has_key,
+    !speechSetup.defaultInstalled,
+    jobs.length === 0
+  ];
+  const isFirstRun = steps.some(Boolean);
 
   return (
     <div
@@ -302,7 +264,7 @@ export default function Dashboard() {
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             onBlur={() => setTouched(true)}
-            placeholder="https://www.youtube.com/watch?v=…"
+            placeholder="https://youtu.be/…"
             aria-invalid={showInvalid}
             aria-describedby="source-hint"
           />

@@ -1,5 +1,6 @@
 """Background update checker for ClipGrid, querying GitHub for the latest version."""
 
+import logging
 import re
 import threading
 import time
@@ -8,6 +9,8 @@ from typing import Any, TypedDict
 import httpx
 
 from . import config
+
+logger = logging.getLogger(__name__)
 
 REPO = (config.env("CLIPGRID_UPDATE_REPO") or "aashish-po/clipgrid").strip().strip("/")
 BRANCH = (config.env("CLIPGRID_UPDATE_BRANCH") or "main").strip()
@@ -162,8 +165,8 @@ def start() -> None:
         while True:
             try:
                 check()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/updates.py:165: %s", exc)
             time.sleep(EVERY)
 
     threading.Thread(target=loop, daemon=True).start()

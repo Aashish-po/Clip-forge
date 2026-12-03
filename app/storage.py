@@ -125,7 +125,7 @@ def open_folder() -> None:
     """Show ClipGrid's folder in the computer's file manager."""
     p = str(config.DATA_DIR.resolve())
     if sys.platform == "win32":
-        os.startfile(p)  # noqa: S606 - the owner's own folder, on their own computer
+        os.startfile(p)
     elif sys.platform == "darwin":
         subprocess.Popen(["open", p])
     else:
@@ -144,6 +144,7 @@ def pick_folder() -> str:
         r = subprocess.run(
             [sys.executable, "-c", _PICK],
             capture_output=True,
+            check=False,
             text=True,
             timeout=600,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -167,7 +168,7 @@ def change(path: str, move: bool = True) -> dict[str, Any]:
     if not Path(raw).expanduser().is_absolute():
         raise ValueError("Give the whole path of the folder, for example D:\\ClipGrid.")
     new = _validate_target_dir(raw)
-    new, old = new, config.DATA_DIR.resolve()
+    old = config.DATA_DIR.resolve()
     if new == old:
         raise ValueError("That is the folder ClipGrid already uses.")
     if old in new.parents or new in old.parents:

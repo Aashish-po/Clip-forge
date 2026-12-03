@@ -5,7 +5,6 @@ import os
 import sys
 import tempfile
 
-
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-roman-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
@@ -177,7 +176,7 @@ es = [
 ]
 yt_en = [
     {"w": w, "s": i * 0.5, "e": i * 0.5 + 0.4}
-    for i, w in enumerate("hi friend what is up today".split())
+    for i, w in enumerate(["hi", "friend", "what", "is", "up", "today"])
 ]
 answers["now"] = ["Hi", "friend,", "what", "is", "up", "today?"]
 out = brain.english_captions(es, "es", "", youtube_english=lambda: yt_en)

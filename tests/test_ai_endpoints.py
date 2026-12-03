@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -43,7 +41,16 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(config, "AI_BASE_URL", "")
 
     # Mock auth to return an admin user
-    admin_user = type("User", (), {"id": "usr_admin_1", "email": "admin@example.com", "is_admin": True, "disabled": False})()
+    admin_user = type(
+        "User",
+        (),
+        {
+            "id": "usr_admin_1",
+            "email": "admin@example.com",
+            "is_admin": True,
+            "disabled": False,
+        },
+    )()
     monkeypatch.setattr(auth, "local_user", lambda: admin_user)
     monkeypatch.setattr(auth, "is_verified", lambda _uid: True)
     monkeypatch.setattr(auth, "throttle", lambda *a, **kw: None)
@@ -80,7 +87,11 @@ def test_ai_test_does_not_modify_ai_json(client: TestClient) -> None:
     # First, save a provider config
     client.put(
         "/api/ai",
-        json={"provider": "gemini", "models": "model-a", "key": "test-key-123456789012"},
+        json={
+            "provider": "gemini",
+            "models": "model-a",
+            "key": "test-key-123456789012",
+        },
         headers=ORIGIN,
     )
 
@@ -98,13 +109,17 @@ def test_ai_test_does_not_modify_ai_json(client: TestClient) -> None:
         def json(self):
             return self._data
 
-    def fake_post(url, json=None, headers=None, timeout=None):  # noqa: A002
-        return Reply(200, {
-            "candidates": [{"content": {"parts": [{"text": '["ok"]'}]}}],
-            "usageMetadata": {"promptTokenCount": 9, "totalTokenCount": 12},
-        })
+    def fake_post(url, json=None, headers=None, timeout=None):
+        return Reply(
+            200,
+            {
+                "candidates": [{"content": {"parts": [{"text": '["ok"]'}]}}],
+                "usageMetadata": {"promptTokenCount": 9, "totalTokenCount": 12},
+            },
+        )
 
     import app.ai as ai_module
+
     original_post = ai_module.httpx.post
     ai_module.httpx.post = fake_post
 
@@ -153,7 +168,11 @@ def test_ai_models_invalid_base_url_returns_400(client: TestClient) -> None:
     # Test with invalid URL (not http/https)
     r = client.post(
         "/api/ai/models",
-        json={"provider": "custom", "key": "test-key", "base_url": "file:///etc/passwd"},
+        json={
+            "provider": "custom",
+            "key": "test-key",
+            "base_url": "file:///etc/passwd",
+        },
         headers=ORIGIN,
     )
     assert r.status_code == 400
@@ -183,4 +202,5 @@ def test_ai_models_invalid_base_url_returns_400(client: TestClient) -> None:
 if __name__ == "__main__":
     # Allow running standalone for quick debugging
     import pytest
+
     sys.exit(pytest.main([__file__, "-v"]))

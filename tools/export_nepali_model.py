@@ -19,14 +19,15 @@ for NeMo hybrid transducer models. Only the transducer branch is kept.
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from export_indic_model import LANGUAGES, export as export_indic, try_files  # noqa: E402
+from export_indic_model import LANGUAGES, try_files
+from export_indic_model import export as export_indic
 
 LANG = "ne"
 NAME = LANGUAGES[LANG][1]

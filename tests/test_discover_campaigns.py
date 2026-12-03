@@ -13,7 +13,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(tempfile.mkdtemp(prefix="clipgrid-discover-test-"))
@@ -29,9 +29,9 @@ os.environ.update(
 )
 sys.path.insert(0, str(ROOT))
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from app import auth, cache, campaigns, config, ctx, db, discover, jobs, server  # noqa: E402
+from app import auth, cache, campaigns, config, ctx, db, discover, jobs, server
 
 db.init()
 client = TestClient(server.app, base_url="http://127.0.0.1:8090")
@@ -386,10 +386,10 @@ def run() -> None:
             }
             self.body = body
 
-        def __enter__(self) -> FakeResponse:
+        def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, *_args: Any) -> None:
+        def __exit__(self, *_args: object) -> None:
             return None
 
         def read(self, limit: int) -> bytes:
@@ -505,7 +505,9 @@ def run() -> None:
             "recordings without a live badge are left out",
             all(row["key"] != "youtube:fixtureyt02" for row in streams),
         )
-        check("every platform answered, so there are no notes", both.json()["notes"], [])
+        check(
+            "every platform answered, so there are no notes", both.json()["notes"], []
+        )
 
     # ---- a rejected Twitch cursor must not empty the page
 
@@ -529,9 +531,7 @@ def run() -> None:
         check(
             "a rejected second page keeps the first page of streams",
             partial.status_code == 200
-            and any(
-                row["platform"] == "twitch" for row in partial.json()["streams"]
-            ),
+            and any(row["platform"] == "twitch" for row in partial.json()["streams"]),
         )
         check("the second page was actually attempted", any(calls), True)
     finally:
@@ -567,9 +567,7 @@ def run() -> None:
         check(
             "YouTube streams survive a quiet Twitch",
             half.status_code == 200
-            and all(
-                row["platform"] == "youtube" for row in half.json()["streams"]
-            )
+            and all(row["platform"] == "youtube" for row in half.json()["streams"])
             and half.json()["notes"] == [discover.TWITCH_DOWN],
         )
 

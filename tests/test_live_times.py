@@ -14,7 +14,7 @@ from pathlib import Path
 
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-times-")
 sys.path.insert(0, ".")
-from app import live  # noqa: E402
+from app import live
 
 fails = []
 

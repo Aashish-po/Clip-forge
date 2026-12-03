@@ -10,8 +10,8 @@ checked against it before anything is unpacked. (python -m app.fetch_model [lang
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import hashlib
+import logging
 import re
 import shutil
 import sys
@@ -19,9 +19,12 @@ import tarfile
 import threading
 import time
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 
 from . import config, safe
+
+logger = logging.getLogger(__name__)
 
 _SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
 
@@ -263,7 +266,7 @@ def _fetch(lang: str) -> None:
             "Try again later. If a different download address was set (a mirror), it must hold the very "
             f"same file. Details: {e}."
         ) from e
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         st["error"] = safe.friendly(e, 200)
         raise RuntimeError(
             f"ClipGrid couldn't download its {label(lang)} speech model (about {size} MB, needed once). "
@@ -289,8 +292,8 @@ def start(lang: str) -> None:
             with _locks[lang]:
                 if not ready(lang):
                     _fetch(lang)
-        except Exception:  # noqa: BLE001 - the reason is kept in state[lang]["error"]
-            pass
+        except Exception as exc:  # noqa: BLE001 - the reason is kept in state[lang]["error"]
+            logger.debug("Ignored exception at app/fetch_model.py:292: %s", exc)
         finally:
             state[lang]["doing"] = False
 

@@ -331,7 +331,7 @@ def retry_wait(
     if not (rate or "HTTP 5" in text) or attempt >= TRIES - 1:
         return None
     if rate and (
-        getattr(e, "daily", False) or re.search(r"per ?day|daily", text, re.I)
+        getattr(e, "daily", False) or re.search(r"per ?day|daily", text, re.IGNORECASE)
     ):
         return None
     asked = getattr(e, "wait", None)
@@ -775,7 +775,7 @@ Answer in one line and nothing else:
 _FACE_BOX = re.compile(
     r"x\s*=\s*(\d+(?:\.\d+)?)\s*%?\s*,?\s*y\s*=\s*(\d+(?:\.\d+)?)\s*%?\s*"
     r",?\s*w\s*=\s*(\d+(?:\.\d+)?)\s*%?\s*,?\s*h\s*=\s*(\d+(?:\.\d+)?)",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -798,7 +798,7 @@ def look_for_facecam(jpeg: bytes, timeout: float | None = None) -> dict[str, Any
     said_no = re.search(
         r"\bno\s*(?:web\s*-?\s*)?cam\b|\bnot\s+(?:visible|there|present)\b",
         text or "",
-        re.I,
+        re.IGNORECASE,
     )
     if said_no:
         return {"looked": True, "box": None}
@@ -1077,7 +1077,7 @@ def _fix_caption_words(
     )
     try:
         out, _m, _u = ask_ai(prompt, FIX_SCHEMA, purpose="Caption wording fix")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return base_words
     if not isinstance(out, list) or len(out) != len(base_words):
         return base_words

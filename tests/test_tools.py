@@ -41,7 +41,7 @@ for name in tools.NEEDED:
     f.chmod(0o755)
 os.environ["PATH"] = tempfile.mkdtemp(prefix="pc-empty-")  # a PATH with no ffmpeg on it
 real_places = tools._places
-tools._places = lambda: []
+tools._places = list
 check(
     "with ffmpeg nowhere, both programs are reported missing",
     tools.setup(),

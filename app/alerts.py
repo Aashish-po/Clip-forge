@@ -1,23 +1,26 @@
 """Messages to your phone: Discord webhook and/or Telegram bot, WhatsApp, and/or SMS, whichever is set up in Settings."""
 
+import logging
+import os
 import threading
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import httpx
 
-import os
-
 from . import accounts, auth, ctx
+
+logger = logging.getLogger(__name__)
 
 
 def configured() -> bool:
     s = accounts.settings()
     return bool(
-        s["discord_webhook"]
-        or (s["telegram_token"] and s["telegram_chat"])
-        or (s["whatsapp_token"] and s["whatsapp_phone_id"] and s["whatsapp_number"])
-        or (s["sms_sid"] and s["sms_token"] and s["sms_from"] and s["sms_number"])
+        s.get("discord_webhook")
+        or (s.get("telegram_token") and s.get("telegram_chat"))
+        or (s.get("whatsapp_token") and s.get("whatsapp_phone_id") and s.get("whatsapp_number"))
+        or (s.get("sms_sid") and s.get("sms_token") and s.get("sms_from") and s.get("sms_number"))
     )
 
 
@@ -25,10 +28,11 @@ def send(text: str) -> list[str]:
     """Returns a list of problems (empty when every configured channel accepted the message)."""
     s = accounts.settings()
     problems = []
-    if s["discord_webhook"]:
+    discord_webhook = s.get("discord_webhook")
+    if discord_webhook:
         try:
             r = httpx.post(
-                s["discord_webhook"],
+                discord_webhook,
                 json={"content": text[:1900], "allowed_mentions": {"parse": []}},
                 timeout=15,
             )
@@ -36,44 +40,53 @@ def send(text: str) -> list[str]:
                 problems.append(f"Discord said {r.status_code}")
         except Exception as e:  # noqa: BLE001
             problems.append(f"Discord: {str(e)[:80]}")
-    if s["telegram_token"] and s["telegram_chat"]:
+    telegram_token = s.get("telegram_token")
+    telegram_chat = s.get("telegram_chat")
+    if telegram_token and telegram_chat:
         try:
             r = httpx.post(
-                f"https://api.telegram.org/bot{s['telegram_token']}/sendMessage",
-                json={"chat_id": s["telegram_chat"], "text": text[:3900]},
+                f"https://api.telegram.org/bot{telegram_token}/sendMessage",
+                json={"chat_id": telegram_chat, "text": text[:3900]},
                 timeout=15,
             )
             if r.status_code >= 400:
                 problems.append(f"Telegram said {r.status_code}")
         except Exception:  # noqa: BLE001 - never echo the bot token back in an error
             problems.append("Telegram: could not connect")
-    if s["whatsapp_token"] and s["whatsapp_phone_id"] and s["whatsapp_number"]:
+    whatsapp_token = s.get("whatsapp_token")
+    whatsapp_phone_id = s.get("whatsapp_phone_id")
+    whatsapp_number = s.get("whatsapp_number")
+    if whatsapp_token and whatsapp_phone_id and whatsapp_number:
         try:
             r = httpx.post(
-                f"https://graph.facebook.com/v19.0/{s['whatsapp_phone_id']}/messages",
+                f"https://graph.facebook.com/v19.0/{whatsapp_phone_id}/messages",
                 json={
                     "messaging_product": "whatsapp",
-                    "to": s["whatsapp_number"],
+                    "to": whatsapp_number,
                     "type": "text",
                     "text": {"body": text[:4000]},
                 },
-                headers={"Authorization": f"Bearer {s['whatsapp_token']}"},
+                headers={"Authorization": f"Bearer {whatsapp_token}"},
                 timeout=15,
             )
             if r.status_code >= 400:
                 problems.append(f"WhatsApp said {r.status_code}")
         except Exception:  # noqa: BLE001 - never echo the WhatsApp token back in an error
             problems.append("WhatsApp: could not connect")
-    if s["sms_sid"] and s["sms_token"] and s["sms_from"] and s["sms_number"]:
+    sms_sid = s.get("sms_sid")
+    sms_token = s.get("sms_token")
+    sms_from = s.get("sms_from")
+    sms_number = s.get("sms_number")
+    if sms_sid and sms_token and sms_from and sms_number:
         try:
             r = httpx.post(
-                f"https://api.twilio.com/2010-04-01/Accounts/{s['sms_sid']}/Messages.json",
+                f"https://api.twilio.com/2010-04-01/Accounts/{sms_sid}/Messages.json",
                 data={
-                    "From": s["sms_from"],
-                    "To": s["sms_number"],
+                    "From": sms_from,
+                    "To": sms_number,
                     "Body": text[:1500],
                 },
-                auth=(s["sms_sid"], s["sms_token"]),
+                auth=(sms_sid, sms_token),
                 timeout=15,
             )
             if r.status_code >= 400:
@@ -91,8 +104,8 @@ def notify(text: str, kind: str = "live", link: str = "") -> None:
         uid = ctx.uid_or_none()
         if uid:
             notices.add(uid, kind, text[:1].upper() + text[1:160], "", link)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Ignored exception at app/alerts.py:94: %s", exc)
     if configured():
         threading.Thread(
             target=ctx.bind(send), args=("ClipGrid: " + text,), daemon=True
@@ -114,8 +127,8 @@ def digest_loop(make_summary: Callable[[], str]) -> None:
                     ):
                         accounts.save_settings({"last_digest": today})
                         send(make_summary())
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/alerts.py:117: %s", exc)
 
 
 def keep_awake_loop(is_busy: Callable[[], Any]) -> None:

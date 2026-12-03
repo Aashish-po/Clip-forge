@@ -23,9 +23,6 @@ export default function Legal({ page }: LegalProps) {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError("");
-    setMeta(null);
 
     apiFetch<LegalMeta>(`/api/legal/${encodeURIComponent(page)}`)
       .then((data) => {
@@ -103,22 +100,31 @@ export default function Legal({ page }: LegalProps) {
             <p>This agreement is governed by {governingLaw}.</p>
           </div>
 
-          <footer className="mt-10 pt-8 border-t border-line text-sm text-fg-secondary flex flex-wrap items-center justify-between gap-4">
-            <Link to="/" className="text-primary-400 hover:underline">
-              ← Back to ClipGrid
-            </Link>
-            <div className="flex items-center gap-4">
-              <Link to="/privacy" className="hover:text-fg-secondary">
-                Privacy
+            <footer className="mt-10 pt-8 border-t border-line text-sm text-fg-secondary flex flex-wrap items-center justify-between gap-4">
+              <Link to="/" className="text-primary-400 hover:underline">
+                ← Back to ClipGrid
               </Link>
-              <Link to="/terms" className="hover:text-fg-secondary">
-                Terms
-              </Link>
-              <Link to="/acceptable-use" className="hover:text-fg-secondary">
-                Acceptable Use
-              </Link>
-            </div>
-          </footer>
+              <div className="flex items-center gap-4">
+                <Link to="/privacy" className="hover:text-fg-secondary">
+                  Privacy
+                </Link>
+                <Link to="/terms" className="hover:text-fg-secondary">
+                  Terms
+                </Link>
+                <Link to="/acceptable-use" className="hover:text-fg-secondary">
+                  Acceptable Use
+                </Link>
+                <Link to="/cookie" className="hover:text-fg-secondary">
+                  Cookie Policy
+                </Link>
+                <Link to="/dmca" className="hover:text-fg-secondary">
+                  DMCA
+                </Link>
+                <Link to="/data-deletion" className="hover:text-fg-secondary">
+                  Data Deletion
+                </Link>
+              </div>
+            </footer>
         </article>
       </div>
     </div>

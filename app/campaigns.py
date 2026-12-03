@@ -118,7 +118,9 @@ def _page(url: str, fixture_name: str) -> str:
 # The page is a Next.js app: the data sits in `self.__next_f.push([1, "…"])` chunks, where each chunk is a
 # JSON string holding React's payload. Decoding the string literal first turns the escaped quotes back
 # into normal JSON, which is why the marker search below can simply decode an array.
-_PUSH = re.compile(r'self\.__next_f\.push\(\s*\[\s*1\s*,\s*("(?:[^"\\]|\\.)*")\s*\]\s*\)', re.S)
+_PUSH = re.compile(
+    r'self\.__next_f\.push\(\s*\[\s*1\s*,\s*("(?:[^"\\]|\\.)*")\s*\]\s*\)', re.DOTALL
+)
 
 
 def _texts(html: str) -> list[str]:
@@ -186,7 +188,11 @@ def _detail_data(html: str, cid: str | None = None) -> Mapping[str, Any] | None:
                     query = item.get("queryKey")
                     if isinstance(query, list) and query[:2] == ["campaigns", "detail"]:
                         state = item.get("state")
-                        record = state.get("data") if isinstance(state, Mapping) else item.get("data")
+                        record = (
+                            state.get("data")
+                            if isinstance(state, Mapping)
+                            else item.get("data")
+                        )
                         if (
                             isinstance(record, Mapping)
                             and record.get("id")
@@ -252,11 +258,13 @@ def _url(value: Any) -> str:
             and not any(ch.isspace() or ord(ch) < 32 or ch == "\\" for ch in url)
         )
         # Accessing port validates malformed/non-numeric/out-of-range ports too.
-        parsed.port
+        _ = parsed.port
     except ValueError:
         valid = False
     if not valid:
-        raise ValueError("Give a valid http:// or https:// campaign link without login details.")
+        raise ValueError(
+            "Give a valid http:// or https:// campaign link without login details."
+        )
     return url
 
 
@@ -285,9 +293,7 @@ def _epoch(value: Any) -> int:
         number = _num(value)
         return int(number / 1000) if number > 10**11 else int(number)
     try:
-        return int(
-            datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
-        )
+        return int(datetime.fromisoformat(str(value)).timestamp())
     except (TypeError, ValueError, OverflowError, OSError):
         return 0
 
@@ -638,7 +644,9 @@ def _campaign_files(key: str) -> list[Path]:
     if not OWN_KEY_RE.fullmatch(str(key or "")):
         return []
     folder = _logo_folder(create=False)
-    return [folder / f"{key}.{ext}" for ext in LOGOS if (folder / f"{key}.{ext}").is_file()]
+    return [
+        folder / f"{key}.{ext}" for ext in LOGOS if (folder / f"{key}.{ext}").is_file()
+    ]
 
 
 def own_delete(key: str) -> bool:
@@ -682,7 +690,7 @@ def sniff_logo(data: bytes) -> tuple[str, str]:
         return "png", "image/png"
     if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         return "webp", "image/webp"
-    if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
+    if data.startswith((b"GIF87a", b"GIF89a")):
         return "gif", "image/gif"
     raise ValueError("That picture needs to be a JPG, PNG, WEBP or GIF.")
 
@@ -716,7 +724,9 @@ def _logo_room(size: int, replaced: int) -> None:
             except OSError:
                 pass
     if total - replaced + size > config.MAX_USER_GB * 1e9:
-        raise StorageFull("Your storage is full. Delete some older videos to make room.")
+        raise StorageFull(
+            "Your storage is full. Delete some older videos to make room."
+        )
 
 
 def set_logo(key: str, data: bytes) -> dict[str, Any]:
@@ -726,7 +736,9 @@ def set_logo(key: str, data: bytes) -> dict[str, Any]:
         if not data:
             raise ValueError("That file is empty.")
         if len(data) > config.MAX_LOGO_MB * 1024 * 1024:
-            raise ValueError(f"That picture is too big. The limit is {config.MAX_LOGO_MB} MB.")
+            raise ValueError(
+                f"That picture is too big. The limit is {config.MAX_LOGO_MB} MB."
+            )
         ext, _mime = sniff_logo(data)
         folder = _logo_folder()
         target = folder / f"{key}.{ext}"
@@ -740,16 +752,22 @@ def set_logo(key: str, data: bytes) -> dict[str, Any]:
         try:
             # Start on the configured short path, then stage beside the target: os.replace is only
             # guaranteed atomic on the same filesystem (the data folder may be on another drive).
-            with tempfile.NamedTemporaryFile(prefix="logo-", suffix=f".{ext}", dir=config.TMP_DIR, delete=False) as handle:
+            with tempfile.NamedTemporaryFile(
+                prefix="logo-", suffix=f".{ext}", dir=config.TMP_DIR, delete=False
+            ) as handle:
                 tmp = Path(handle.name)
                 temporary.append(tmp)
                 handle.write(data)
-            with tempfile.NamedTemporaryFile(prefix=f".{key}-", suffix=".tmp", dir=folder, delete=False) as handle:
+            with tempfile.NamedTemporaryFile(
+                prefix=f".{key}-", suffix=".tmp", dir=folder, delete=False
+            ) as handle:
                 staged = Path(handle.name)
                 temporary.append(staged)
             shutil.copyfile(tmp, staged)
             if target.exists():
-                with tempfile.NamedTemporaryFile(prefix=f".{key}-", suffix=".bak", dir=folder, delete=False) as handle:
+                with tempfile.NamedTemporaryFile(
+                    prefix=f".{key}-", suffix=".bak", dir=folder, delete=False
+                ) as handle:
                     backup = Path(handle.name)
                     temporary.append(backup)
                 shutil.copyfile(target, backup)
@@ -817,7 +835,9 @@ def use(key: str, creator_id: str) -> dict[str, Any]:
         creator = creators.get(creator_id)
         if not creator:
             raise NotFound(creator_id)
-        current = list(dict.fromkeys(str(k) for k in (creator.get("campaign_keys") or [])))[:8]
+        current = list(
+            dict.fromkeys(str(k) for k in (creator.get("campaign_keys") or []))
+        )[:8]
         if str(key) not in current:
             current = (current + [str(key)])[-8:]
         updated = creators.update(

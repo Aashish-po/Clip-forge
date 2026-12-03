@@ -1,10 +1,9 @@
 """Accounts and sign-in: email + password, Sign in with Google, and session cookies."""
 
-import base64
 import collections
 import hashlib
 import hmac
-import json
+import logging
 import re
 import secrets
 import threading
@@ -14,9 +13,27 @@ from typing import Any, Protocol
 from urllib.parse import urlencode, urlparse
 
 import httpx
+import jwt
 import sqlalchemy as sa
+from jwt import PyJWKClient
 
 from . import config, db
+
+logger = logging.getLogger(__name__)
+
+# Apple JWKS endpoint for JWT signature verification
+_APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
+
+# Cache Apple's public keys (rotated infrequently)
+_apple_jwks_client: PyJWKClient | None = None
+
+
+def _get_apple_jwk_client() -> PyJWKClient:
+    """Get or create the Apple JWKS client with caching."""
+    global _apple_jwks_client
+    if _apple_jwks_client is None:
+        _apple_jwks_client = PyJWKClient(_APPLE_JWKS_URL)
+    return _apple_jwks_client
 
 
 class _UserLike(Protocol):
@@ -142,8 +159,8 @@ _photos: dict[
 def is_verified(uid: str) -> bool:
     try:
         db.engine.dispose()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Ignored exception at app/auth.py:159: %s", exc)
     if not config.VERIFY_EMAIL or uid in _verified:
         return True
     from . import mailer
@@ -166,8 +183,8 @@ def is_verified(uid: str) -> bool:
     try:
         if (config.user_dir(uid) / ".verified").is_file():
             ok = True
-    except Exception:
-        pass
+    except (OSError, ValueError) as exc:
+        logger.debug("Ignored exception at app/auth.py:183: %s", exc)
     if ok:
         _verified.add(uid)
     return ok
@@ -182,8 +199,8 @@ def mark_verified(uid: str) -> None:
     try:
         (config.user_dir(uid)).mkdir(parents=True, exist_ok=True)
         (config.user_dir(uid) / ".verified").write_text("1")
-    except Exception:
-        pass
+    except (OSError, ValueError) as exc:
+        logger.debug("Ignored exception at app/auth.py:199: %s", exc)
 
 
 def _make_link(uid: str, purpose: str, ttl: int) -> str:
@@ -520,8 +537,8 @@ def touch(uid: str) -> None:
             c.execute(
                 db.users.update().where(db.users.c.id == uid).values(last_seen=now)
             )
-    except Exception:  # noqa: BLE001 - never fail a request over this
-        pass
+    except Exception as exc:  # noqa: BLE001 - never fail a request over this
+        logger.debug("Ignored exception at app/auth.py:537: %s", exc)
 
 
 def end_session(token: str) -> None:
@@ -804,21 +821,22 @@ def apple_finish(code: str, state: str) -> tuple[Any, bool, str]:
     tok_json = tok.json()
     if "access_token" not in tok_json or "id_token" not in tok_json:
         raise AuthError("Apple sign-in failed. Try again.")
-    # Decode the ID token (JWT) to get user info
-    # Note: In production, you should verify the JWT signature using Apple's public keys
-    # For now, we decode without verification since we just got it from Apple's token endpoint
+    # Decode and verify the ID token (JWT) using Apple's public keys
     try:
-        # Split the JWT and decode the payload (base64)
-        parts = tok_json["id_token"].split(".")
-        if len(parts) != 3:
-            raise ValueError("Invalid JWT")
-        # Add padding if needed
-        payload = parts[1]
-        padding = 4 - len(payload) % 4
-        if padding != 4:
-            payload += "=" * padding
-        claims = json.loads(base64.urlsafe_b64decode(payload))
-    except Exception:
+        jwk_client = _get_apple_jwk_client()
+        signing_key = jwk_client.get_signing_key_from_jwt(tok_json["id_token"])
+        claims = jwt.decode(
+            tok_json["id_token"],
+            signing_key.key,
+            algorithms=["RS256"],
+            options={
+                "verify_signature": True,
+                "verify_exp": True,
+                "verify_aud": True,
+                "verify_iss": True,
+            },
+        )
+    except Exception:  # noqa: BLE001
         raise AuthError("Apple sign-in failed. Try again.")
     email = str(claims.get("email") or "").lower()
     if not email or not claims.get("email_verified"):
@@ -891,8 +909,8 @@ def save_photo(uid: str, url: str) -> None:
             return
         (config.user_dir(uid) / "photo.img").write_bytes(data)
         _photos.pop(uid, None)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Ignored exception at app/auth.py:909: %s", exc)
 
 
 def photo(uid: str) -> tuple[Path, str] | None:

@@ -8,10 +8,10 @@ import tempfile
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-bigtext-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
-from pathlib import Path  # noqa: E402
-from unittest.mock import patch  # noqa: E402
+from pathlib import Path
+from unittest.mock import patch
 
-from app import auth, creators, ctx, db, jobs, posting, render  # noqa: E402
+from app import auth, creators, ctx, db, jobs, posting, render
 
 db.init()
 fails = []
@@ -199,7 +199,7 @@ with patch.object(render, "_render_in", return_value={"file": "a.mp4"}) as encod
     )
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
-import shutil  # noqa: E402
+import shutil
 
 db.engine.dispose()
 shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)

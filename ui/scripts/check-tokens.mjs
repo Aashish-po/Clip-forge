@@ -36,7 +36,7 @@ function hasArbitraryHex(content) {
     // Skip lines that already use var() or token references
     if (line.includes('var(--') || line.includes('[var(')) continue;
     // Match arbitrary hex color values in Tailwind patterns
-    const arbitraryHexPattern = /#[0-9a-fA-F]{3,8}(?![^\]]*\]\s*\))/gi;
+    const _arbitraryHexPattern = /#[0-9a-fA-F]{3,8}(?![^\]]*\]\s*\))/gi;
     // But exclude if inside [var(...)] or var(--...)
     // More precise: match hex that's NOT preceded by var(--) or [var(
     // Look for patterns like bg-\[#..., text-\[#..., from-\[#, to-\[#, hover:bg-\[#, etc.

@@ -196,7 +196,9 @@ try:
 
     # ---- what the model's one line is turned into
     from unittest.mock import patch
-    from app import brain, ai as _ai
+
+    from app import ai as _ai
+    from app import brain
 
     with patch.object(_ai, "see", return_value=("CAME x=71% y=20% w=29% h=38%", 0, 0)):
         got = brain.look_for_facecam(b"jpeg")

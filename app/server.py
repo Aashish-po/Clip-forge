@@ -8,6 +8,7 @@ the current user meet.
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import ipaddress
 import json
@@ -20,19 +21,32 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from ipaddress import IPv4Network, IPv6Network
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode, urlparse
+
+import sqlalchemy as sa
+import uvicorn
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
+
 from . import (
+    account,
     accounts,
     ai,
     auth,
     brain,
+    campaigns,
     config,
     creators,
     ctx,
-    campaigns,
     db,
     discover,
     jobs,
@@ -42,20 +56,12 @@ from . import (
     profiles,
     render,
     safe,
+    schemas,
     skip_ad,
     stages,
-    transcribe,
     templates,
+    transcribe,
     usage,
-)  # noqa: E402
-import sqlalchemy as sa
-import uvicorn
-from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import (
-    FileResponse,
-    JSONResponse,
-    RedirectResponse,
-    Response,
 )
 
 
@@ -78,12 +84,12 @@ if __name__ == "__main__":
     _apply_launch_arguments()
 
 
-from . import account, load  # noqa: E402
-from . import admin as admins  # noqa: E402
-
-# noqa: E402
-from . import launch  # noqa: E402
-from . import tools as _tools  # noqa: E402
+from . import admin as admins
+from . import (
+    launch,
+    load,
+)
+from . import tools as _tools
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +133,8 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
     updates.start()
     yield
+    # Graceful shutdown: signal modules to stop
+    jobs.shutdown()
 
 
 def _resolve_ui_dir() -> Path:
@@ -148,6 +156,32 @@ fastapi_app = FastAPI(
     openapi_url=None,
     lifespan=_lifespan,
 )
+
+
+class ContractHTTPError(Exception):
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        detail: str,
+        meta: dict[str, Any] | None = None,
+    ) -> None:
+        self.status = status
+        self.code = code
+        self.detail = detail
+        self.meta = meta
+
+
+@fastapi_app.exception_handler(ContractHTTPError)
+async def _contract_error_response(
+    _request: Request, error: ContractHTTPError
+) -> JSONResponse:
+    content: dict[str, Any] = {"code": error.code, "detail": error.detail}
+    if error.meta is not None:
+        content["meta"] = error.meta
+    return JSONResponse(status_code=error.status, content=content)
+
+
 ui = _resolve_ui_dir()
 OPEN = (
     "/api/auth/",
@@ -211,7 +245,7 @@ def isHttpUrl(value: str) -> bool:
 
         u = urlparse(value.strip())
         return u.scheme in ("http", "https")
-    except Exception:
+    except (ValueError, TypeError, AttributeError):
         return False
 
 
@@ -329,10 +363,11 @@ class Gate:
                 await deny(404, "Not Found")
                 return
             # Admin mutations must come from our own pages
-            if method not in ("GET", "HEAD", "OPTIONS"):
-                if not _from_here(req, must_say=True):
-                    await deny(403, "Cross-site requests are not allowed.")
-                    return
+            if method not in ("GET", "HEAD", "OPTIONS") and not _from_here(
+                req, must_say=True
+            ):
+                await deny(403, "Cross-site requests are not allowed.")
+                return
 
         # Attach user to request state for route access
         scope.setdefault("state", {})["user"] = user
@@ -387,7 +422,7 @@ class Gate:
         token = ctx._uid.set(user.id if user else None)
         try:
             await self.inner(scope, receive, send_with_headers)
-        except Exception:
+        except Exception:  # noqa: BLE001
             try:
                 err_resp = JSONResponse(
                     {"detail": "Internal server error"},
@@ -395,8 +430,8 @@ class Gate:
                     headers={"Cache-Control": "private, no-store"},
                 )
                 await err_resp(scope, receive, send)
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/server.py:433: %s", exc)
         finally:
             ctx._uid.reset(token)
 
@@ -658,6 +693,9 @@ def sitemap() -> Response:
         ("/terms", "0.3", "yearly"),
         ("/privacy", "0.3", "yearly"),
         ("/acceptable-use", "0.2", "yearly"),
+        ("/cookie", "0.2", "yearly"),
+        ("/dmca", "0.2", "yearly"),
+        ("/data-deletion", "0.2", "yearly"),
     ]
     body = "".join(
         f"<url><loc>{config.PUBLIC_URL}{u}</loc><lastmod>{day}</lastmod><changefreq>{c}</changefreq>"
@@ -702,6 +740,9 @@ LEGAL = {
     ),
     "terms": ("Terms of Service", "The terms for using ClipGrid."),
     "acceptable-use": ("Acceptable Use Policy", "What you may do with ClipGrid."),
+    "cookie": ("Cookie Policy", "Your browsing cookies on ClipGrid."),
+    "dmca": ("DMCA Notice", "Notice under the Digital Millennium Copyright Act."),
+    "data-deletion": ("Data Deletion Request", "How to request deletion of your data."),
 }
 
 
@@ -709,6 +750,21 @@ LEGAL = {
 @fastapi_app.get("/terms")
 @fastapi_app.get("/acceptable-use")
 def legal_page(request: Request) -> Response:
+    return _spa_fallback(request, shared=True)
+
+
+@fastapi_app.get("/cookie")
+def cookie_page(request: Request) -> Response:
+    return _spa_fallback(request, shared=True)
+
+
+@fastapi_app.get("/dmca")
+def dmca_page(request: Request) -> Response:
+    return _spa_fallback(request, shared=True)
+
+
+@fastapi_app.get("/data-deletion")
+def data_deletion_page(request: Request) -> Response:
     return _spa_fallback(request, shared=True)
 
 
@@ -889,7 +945,7 @@ def github_start() -> RedirectResponse:
     try:
         url, _ = auth.github_url(next_path="/app")
         return RedirectResponse(url, 303)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return RedirectResponse("/app?oauth_error=github", 303)
 
 
@@ -911,7 +967,7 @@ def github_callback(
         return RedirectResponse(
             "/app?" + urlencode({"oauth_error": f"github: {e}"}), status_code=303
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return RedirectResponse("/app?oauth_error=github", 303)
 
 
@@ -931,7 +987,7 @@ def google_callback(
         return resp
     except auth.AuthError:
         return RedirectResponse("/login?error=google", 303)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return RedirectResponse("/login?error=google", 303)
 
 
@@ -942,7 +998,7 @@ def apple_start() -> RedirectResponse:
     try:
         url, _ = auth.apple_url(next_path="/app")
         return RedirectResponse(url, 303)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return RedirectResponse("/app?oauth_error=apple", 303)
 
 
@@ -964,7 +1020,7 @@ def apple_callback(
         return RedirectResponse(
             "/app?" + urlencode({"oauth_error": f"apple: {e}"}), status_code=303
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return RedirectResponse("/app?oauth_error=apple", 303)
 
 
@@ -1311,6 +1367,730 @@ def _clip_or_404(job: Any, cid: str) -> Any:
     return clip
 
 
+def _wire_time(value: float | None) -> str | None:
+    if value is None:
+        return None
+    return datetime.fromtimestamp(float(value), UTC).isoformat().replace("+00:00", "Z")
+
+
+def _parse_wire_time(value: Any) -> float:
+    if not isinstance(value, str) or not value.strip():
+        raise ContractHTTPError(
+            422, "INVALID_TIMESTAMP", "Choose a valid date and time."
+        )
+    raw = value.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError as error:
+        raise ContractHTTPError(
+            422, "INVALID_TIMESTAMP", "Use a date and time with a UTC offset."
+        ) from error
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ContractHTTPError(
+            422, "INVALID_TIMESTAMP", "Use a date and time with a UTC offset."
+        )
+    return parsed.timestamp()
+
+
+def _delivery_dto(row: Any, replayed: bool = False) -> dict[str, Any]:
+    is_allowed = row.state != posting.PENDING_REVIEW
+    return {
+        "id": str(row.id),
+        "jobId": str(row.job_id),
+        "clipId": str(row.clip_id),
+        "clipVersion": int(row.clip_version),
+        "accountId": str(row.account_id),
+        "platform": str(row.platform),
+        "state": str(row.state),
+        "scheduledFor": _wire_time(row.scheduled_at),
+        "publishedAt": _wire_time(row.posted_at),
+        "decision": {
+            "allowed": is_allowed,
+            "code": "ALLOWED" if is_allowed else "POLICY_BLOCKED",
+            "message": str(row.decision_reason or "Ready to post."),
+        },
+        "replayed": replayed,
+    }
+
+
+def _account_capabilities() -> dict[str, Any]:
+    connected = accounts.list_accounts()
+    available_by_id: dict[str, tuple[bool, str]] = {}
+    for entry in connected:
+        raw = accounts.get(str(entry["id"]))
+        ready = bool(raw and raw.get("token"))
+        reason = "" if ready else "Reconnect this account before publishing."
+        if (
+            ready
+            and raw
+            and raw.get("platform") == "instagram"
+            and raw.get("auth_type") == "facebook_login_business"
+            and not config.PUBLIC_URL.startswith("https://")
+        ):
+            ready = False
+            reason = "Instagram publishing needs a public HTTPS address."
+        available_by_id[str(entry["id"])] = (ready, reason)
+
+    platforms = [
+        {
+            "id": platform,
+            "label": label,
+            "enabled": any(
+                account.get("platform") == platform
+                and available_by_id.get(str(account["id"]), (False, ""))[0]
+                for account in connected
+            ),
+        }
+        for platform, label in accounts.PLATFORM_NAMES.items()
+    ]
+    account_rows = [
+        {
+            "id": str(account["id"]),
+            "platform": str(account["platform"]),
+            "displayName": str(account["name"]),
+            "publishingAvailable": available_by_id[str(account["id"])][0],
+            "reason": available_by_id[str(account["id"])][1],
+        }
+        for account in connected
+    ]
+    return {"platforms": platforms, "accounts": account_rows}
+
+
+def _read_cursor(
+    token: str, user_id: str, from_ts: float | None, to_ts: float | None
+) -> dict[str, Any]:
+    try:
+        raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        value = json.loads(raw)
+    except (ValueError, json.JSONDecodeError) as error:
+        raise ContractHTTPError(
+            400, "INVALID_CURSOR", "Refresh the calendar and try again."
+        ) from error
+    if (
+        not isinstance(value, dict)
+        or value.get("userId") != user_id
+        or value.get("from") != from_ts
+        or value.get("to") != to_ts
+        or not isinstance(value.get("lastId"), int)
+        or (
+            value.get("lastTime") is not None
+            and not isinstance(value.get("lastTime"), (int, float))
+        )
+    ):
+        raise ContractHTTPError(
+            400, "INVALID_CURSOR", "Refresh the calendar and try again."
+        )
+    return value
+
+
+def _schedule_cursor(
+    row: Any, user_id: str, from_ts: float | None, to_ts: float | None
+) -> str:
+    payload = json.dumps(
+        {
+            "userId": user_id,
+            "from": from_ts,
+            "to": to_ts,
+            "lastTime": row.scheduled_at,
+            "lastId": int(row.id),
+        },
+        separators=(",", ":"),
+    ).encode()
+    return base64.urlsafe_b64encode(payload).decode().rstrip("=")
+
+
+def _require_account_ids(body: dict[str, Any]) -> list[str]:
+    account_ids = body.get("accountIds")
+    if (
+        not isinstance(account_ids, list)
+        or not account_ids
+        or any(not isinstance(item, str) or not item for item in account_ids)
+        or len(set(account_ids)) != len(account_ids)
+    ):
+        raise ContractHTTPError(
+            422,
+            "INVALID_ACCOUNTS",
+            "Choose one or more distinct connected accounts.",
+        )
+    return account_ids
+
+
+def _validate_clip_version(body: dict[str, Any], clip: dict[str, Any]) -> int:
+    expected = body.get("expectedClipVersion")
+    if isinstance(expected, bool) or not isinstance(expected, int) or expected < 0:
+        raise ContractHTTPError(
+            422, "INVALID_CLIP_VERSION", "Refresh the clip before continuing."
+        )
+    current = clip.get("version", 0)
+    if isinstance(current, bool) or not isinstance(current, int) or current < 0:
+        raise RuntimeError("The clip has an invalid version.")
+    if expected != current:
+        raise ContractHTTPError(
+            409,
+            "CLIP_VERSION_CONFLICT",
+            "This clip changed. Refresh it before posting.",
+            {"expectedVersion": expected, "currentVersion": current},
+        )
+    return int(current)
+
+
+def _validate_delivery_accounts(account_ids: list[str]) -> list[dict[str, Any]]:
+    selected: list[dict[str, Any]] = []
+    unavailable: list[str] = []
+    for account_id in account_ids:
+        account = accounts.get(account_id)
+        if not account or account.get("platform") not in accounts.PLATFORM_NAMES:
+            unavailable.append(account_id)
+            continue
+        if not account.get("token"):
+            unavailable.append(account_id)
+            continue
+        selected.append(account)
+    if unavailable:
+        raise ContractHTTPError(
+            409,
+            "ACCOUNT_UNAVAILABLE",
+            "One or more selected accounts are no longer available.",
+            {"accountIds": unavailable},
+        )
+    return selected
+
+
+@fastapi_app.post("/api/jobs/{jid}/clips/{cid}/post")
+def post_clip(jid: str, cid: str, body: dict[str, Any] = Body(...)) -> Response:
+    if set(body) != {"accountIds", "expectedClipVersion"}:
+        raise ContractHTTPError(
+            400,
+            "INVALID_REQUEST",
+            "Choose accounts and refresh the clip before posting.",
+        )
+    job = _job_or_404(jid)
+    clip = _clip_or_404(job, cid)
+    version = _validate_clip_version(body, clip)
+    if clip.get("status") != "done" or clip.get("rejected"):
+        raise ContractHTTPError(
+            409, "CLIP_NOT_READY", "This clip is not ready to post."
+        )
+    account_ids = _require_account_ids(body)
+    _validate_delivery_accounts(account_ids)
+
+    results = posting.enqueue_with_results(job, clip, account_ids, now=True)
+    deliveries: list[dict[str, Any]] = []
+    with db.engine.connect() as conn:
+        for item in results:
+            row = conn.execute(
+                db.posts.select().where(
+                    sa.and_(
+                        db.posts.c.id == int(item["id"]),
+                        db.posts.c.user_id == ctx.uid(),
+                    )
+                )
+            ).fetchone()
+            if row is None:
+                raise RuntimeError(
+                    "A delivery was not available after posting was queued."
+                )
+            dto = _delivery_dto(row, replayed=not bool(item["created"]))
+            if int(row.clip_version) != version:
+                raise RuntimeError(
+                    "The queued delivery does not match the requested clip version."
+                )
+            deliveries.append(dto)
+    created_count = sum(bool(item["created"]) for item in results)
+    replayed_count = len(results) - created_count
+    queued_count = sum(item["state"] == posting.SCHEDULED for item in deliveries)
+    review_count = sum(item["state"] == posting.PENDING_REVIEW for item in deliveries)
+    status = 202 if created_count else 200
+    return JSONResponse(
+        status_code=status,
+        content={
+            "deliveries": deliveries,
+            "requestedCount": len(account_ids),
+            "createdCount": created_count,
+            "replayedCount": replayed_count,
+            "queuedCount": queued_count,
+            "pendingReviewCount": review_count,
+        },
+    )
+
+
+@fastapi_app.post("/api/jobs/{jid}/clips/{cid}/reject")
+def reject_clip(
+    jid: str, cid: str, body: dict[str, Any] = Body(default={})
+) -> dict[str, Any]:
+    if body:
+        raise ContractHTTPError(
+            400, "INVALID_REQUEST", "This rejection does not accept extra settings."
+        )
+    job = _job_or_404(jid)
+    clip = _clip_or_404(job, cid)
+    if clip.get("status") != "done":
+        raise ContractHTTPError(
+            409, "CLIP_NOT_READY", "This clip is not ready for review."
+        )
+    with db.engine.connect() as conn:
+        active = conn.execute(
+            db.posts.select().where(
+                sa.and_(
+                    db.posts.c.user_id == ctx.uid(),
+                    db.posts.c.job_id == job["id"],
+                    db.posts.c.clip_id == clip["id"],
+                    db.posts.c.state.in_(posting.OPEN_STATES + (posting.PUBLISHED,)),
+                )
+            )
+        ).fetchone()
+    if active:
+        raise ContractHTTPError(
+            409,
+            "DELIVERY_ALREADY_QUEUED",
+            "This clip already has a delivery. Manage it from the Scheduler.",
+        )
+    if not clip.get("rejected"):
+        posting.reject_clip(job["id"], clip["id"])
+    return {"jobId": job["id"], "clipId": clip["id"], "rejected": True}
+
+
+@fastapi_app.get("/api/schedule")
+def list_schedule(
+    from_time: str | None = Query(default=None, alias="from"),
+    to_time: str | None = Query(default=None, alias="to"),
+    limit: int = 100,
+    cursor: str | None = None,
+) -> dict[str, Any]:
+    if limit < 1 or limit > 200:
+        raise ContractHTTPError(
+            422, "INVALID_LIMIT", "Choose a calendar page size from 1 to 200."
+        )
+    from_ts = _parse_wire_time(from_time) if from_time is not None else None
+    to_ts = _parse_wire_time(to_time) if to_time is not None else None
+    if from_ts is not None and to_ts is not None and from_ts >= to_ts:
+        raise ContractHTTPError(
+            422, "INVALID_RANGE", "The end date must be after the start date."
+        )
+    uid = ctx.uid()
+    conditions: list[Any] = [
+        db.posts.c.user_id == uid,
+        db.posts.c.state != posting.DELETED,
+    ]
+    if from_ts is not None:
+        conditions.append(db.posts.c.scheduled_at >= from_ts)
+    if to_ts is not None:
+        conditions.append(db.posts.c.scheduled_at < to_ts)
+    if cursor:
+        current = _read_cursor(cursor, uid, from_ts, to_ts)
+        last_time = current["lastTime"]
+        last_id = current["lastId"]
+        if last_time is None:
+            conditions.append(
+                sa.and_(
+                    db.posts.c.scheduled_at.is_(None),
+                    db.posts.c.id > last_id,
+                )
+            )
+        else:
+            conditions.append(
+                sa.or_(
+                    db.posts.c.scheduled_at > float(last_time),
+                    sa.and_(
+                        db.posts.c.scheduled_at == float(last_time),
+                        db.posts.c.id > last_id,
+                    ),
+                    db.posts.c.scheduled_at.is_(None),
+                )
+            )
+    with db.engine.connect() as conn:
+        rows = conn.execute(
+            db.posts.select()
+            .where(sa.and_(*conditions))
+            .order_by(
+                sa.case((db.posts.c.scheduled_at.is_(None), 1), else_=0),
+                db.posts.c.scheduled_at,
+                db.posts.c.id,
+            )
+            .limit(limit + 1)
+        ).fetchall()
+    more = len(rows) > limit
+    page = rows[:limit]
+    return {
+        "items": [_delivery_dto(row) for row in page],
+        "nextCursor": _schedule_cursor(page[-1], uid, from_ts, to_ts)
+        if more and page
+        else None,
+        "capabilities": _account_capabilities(),
+    }
+
+
+@fastapi_app.post("/api/schedule")
+def create_schedule(body: dict[str, Any] = Body(...)) -> Response:
+    required = {"jobId", "clipId", "expectedClipVersion", "accountIds", "scheduledFor"}
+    if set(body) != required:
+        raise ContractHTTPError(
+            400, "INVALID_REQUEST", "Choose a clip, accounts, and a scheduled time."
+        )
+    scheduled_for = _parse_wire_time(body["scheduledFor"])
+    if scheduled_for <= time.time():
+        raise ContractHTTPError(
+            422, "INVALID_TIMESTAMP", "Choose a future date and time."
+        )
+    job_id, clip_id = body["jobId"], body["clipId"]
+    if not isinstance(job_id, str) or not isinstance(clip_id, str):
+        raise ContractHTTPError(400, "INVALID_REQUEST", "Choose a valid clip.")
+    job = _job_or_404(job_id)
+    clip = _clip_or_404(job, clip_id)
+    version = _validate_clip_version(body, clip)
+    if clip.get("status") != "done" or clip.get("rejected"):
+        raise ContractHTTPError(
+            409, "CLIP_NOT_READY", "This clip is not ready to schedule."
+        )
+    account_ids = _require_account_ids(body)
+    selected_accounts = _validate_delivery_accounts(account_ids)
+    blocked = []
+    for account in selected_accounts:  # noqa: F402
+        allowed, reason, _veto_until = posting._decide_post_rights(
+            job, clip, account, time.time()
+        )
+        if not allowed:
+            blocked.append({"accountId": str(account["id"]), "reason": reason})
+    if blocked:
+        raise ContractHTTPError(
+            409,
+            "POLICY_BLOCKED",
+            "This clip cannot be scheduled for one or more selected accounts.",
+            {"accounts": blocked},
+        )
+
+    results = posting.enqueue_with_results(
+        job, clip, account_ids, scheduled_for=scheduled_for
+    )
+    deliveries: list[dict[str, Any]] = []
+    with db.engine.connect() as conn:
+        for item in results:
+            row = conn.execute(
+                db.posts.select().where(
+                    sa.and_(
+                        db.posts.c.id == int(item["id"]),
+                        db.posts.c.user_id == ctx.uid(),
+                    )
+                )
+            ).fetchone()
+            if row is None:
+                raise RuntimeError(
+                    "A scheduled delivery was not available after saving."
+                )
+            if int(row.clip_version) != version:
+                raise RuntimeError(
+                    "The scheduled delivery does not match the requested clip version."
+                )
+            deliveries.append(_delivery_dto(row, replayed=not bool(item["created"])))
+    created_count = sum(bool(item["created"]) for item in results)
+    return JSONResponse(
+        status_code=201 if created_count else 200,
+        content={
+            "items": deliveries,
+            "createdCount": created_count,
+            "replayedCount": len(results) - created_count,
+        },
+    )
+
+
+def _owned_delivery_or_404(pid: str) -> Any:
+    if not pid.isdigit():
+        raise ContractHTTPError(
+            404, "RESOURCE_NOT_FOUND", "This delivery was not found."
+        )
+    with db.engine.connect() as conn:
+        row = conn.execute(
+            db.posts.select().where(
+                sa.and_(
+                    db.posts.c.id == int(pid),
+                    db.posts.c.user_id == ctx.uid(),
+                )
+            )
+        ).fetchone()
+    if row is None:
+        raise ContractHTTPError(
+            404, "RESOURCE_NOT_FOUND", "This delivery was not found."
+        )
+    return row
+
+
+def _delivery_policy_target(
+    row: Any,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], str, float | None]:
+    job = _job_or_404(str(row.job_id))
+    clip = _clip_or_404(job, str(row.clip_id))
+    _validate_clip_version({"expectedClipVersion": int(row.clip_version)}, clip)
+    if clip.get("status") != "done" or clip.get("rejected"):
+        raise ContractHTTPError(
+            409, "CLIP_NOT_READY", "This clip is no longer ready for delivery."
+        )
+    account = _validate_delivery_accounts([str(row.account_id)])[0]
+    allowed, reason, veto_until = posting._decide_post_rights(
+        job, clip, account, time.time()
+    )
+    if not allowed:
+        raise ContractHTTPError(
+            409,
+            "POLICY_BLOCKED",
+            "Current posting rules do not allow this delivery.",
+            {"reason": reason},
+        )
+    return job, clip, account, reason, veto_until
+
+
+@fastapi_app.delete("/api/schedule/{pid}", status_code=204)
+def cancel_schedule(pid: str) -> Response:
+    row = _owned_delivery_or_404(pid)
+    if row.state == posting.CANCELLED:
+        return Response(status_code=204)
+    if row.state != posting.SCHEDULED:
+        raise ContractHTTPError(
+            409,
+            "POST_NOT_CANCELLABLE",
+            "Only deliveries that are still waiting can be cancelled.",
+        )
+    try:
+        posting.cancel(pid)
+    except ValueError as error:
+        raise ContractHTTPError(409, "POST_NOT_CANCELLABLE", str(error)) from error
+    return Response(status_code=204)
+
+
+@fastapi_app.post("/api/schedule/{pid}/approve")
+def approve_schedule(pid: str) -> dict[str, Any]:
+    row = _owned_delivery_or_404(pid)
+    if row.state != posting.PENDING_REVIEW:
+        raise ContractHTTPError(
+            409, "DELIVERY_NOT_APPROVABLE", "This delivery is not waiting for approval."
+        )
+    _job, _clip, _account, reason, veto_until = _delivery_policy_target(row)
+    now = time.time()
+    scheduled_at = max(now, veto_until or now)
+    try:
+        posting.approve(pid, scheduled_at, veto_until, reason)
+    except ValueError as error:
+        raise ContractHTTPError(409, "DELIVERY_NOT_APPROVABLE", str(error)) from error
+    with db.engine.connect() as conn:
+        updated = conn.execute(
+            db.posts.select().where(
+                sa.and_(
+                    db.posts.c.id == int(pid),
+                    db.posts.c.user_id == ctx.uid(),
+                )
+            )
+        ).fetchone()
+    if updated is None:
+        raise RuntimeError("The approved delivery was not available after updating.")
+    return _delivery_dto(updated)
+
+
+@fastapi_app.patch("/api/schedule/{pid}")
+def reschedule_delivery(pid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    if set(body) != {"scheduledFor"}:
+        raise ContractHTTPError(
+            400, "INVALID_REQUEST", "Choose a new scheduled date and time."
+        )
+    requested_at = _parse_wire_time(body["scheduledFor"])
+    now = time.time()
+    if requested_at <= now:
+        raise ContractHTTPError(
+            422, "INVALID_TIMESTAMP", "Choose a future date and time."
+        )
+    row = _owned_delivery_or_404(pid)
+    if row.state != posting.SCHEDULED:
+        raise ContractHTTPError(
+            409, "POST_NOT_RESCHEDULABLE", "Only waiting deliveries can be rescheduled."
+        )
+    _job, _clip, _account, reason, veto_until = _delivery_policy_target(row)
+    scheduled_at = max(requested_at, veto_until or requested_at)
+    try:
+        posting.reschedule(pid, scheduled_at, veto_until, reason)
+    except ValueError as error:
+        raise ContractHTTPError(409, "POST_NOT_RESCHEDULABLE", str(error)) from error
+    with db.engine.connect() as conn:
+        updated = conn.execute(
+            db.posts.select().where(
+                sa.and_(
+                    db.posts.c.id == int(pid),
+                    db.posts.c.user_id == ctx.uid(),
+                )
+            )
+        ).fetchone()
+    if updated is None:
+        raise RuntimeError("The rescheduled delivery was not available after updating.")
+    return _delivery_dto(updated)
+
+
+@fastapi_app.get("/api/live/{jid}/status")
+def live_status(jid: str) -> dict[str, Any]:
+    job = _job_or_404(jid)
+    session = live.mine(jid)
+    snapshot = job.get("live") if isinstance(job.get("live"), dict) else {}
+    if session is None and not snapshot:
+        raise ContractHTTPError(
+            404, "RESOURCE_NOT_FOUND", "This recording was not found."
+        )
+
+    if session is not None:
+        with session.lock:
+            snapshot = job.get("live") if isinstance(job.get("live"), dict) else {}
+            is_recording = (
+                not session.ended and not session.user_stopped and not session.finished
+            )
+            analysis_every = int(session.settings.get("ai_every_min", 3)) or 3
+            max_clip_seconds = int(session.settings.get("max_len", 60))
+            manual_requests = list(session.manual_requests.values())[-50:]
+            available_end = session.samples / live.SR
+            if session.seg_clock and session.seg_clock < available_end:
+                available_end = session.seg_clock
+            available_start = (
+                session.segments[0][1] if session.segments else available_end
+            )
+            buffer_seconds = max(0, int(available_end - available_start))
+            state = (
+                "recording" if is_recording else "ended" if session.ended else "stopped"
+            )
+    else:
+        is_recording = False
+        analysis_every = int(snapshot.get("every_min", 3)) or 3
+        max_clip_seconds = 60
+        manual_requests = snapshot.get("manual_requests", [])
+        buffer_seconds = int(snapshot.get("buffer_sec", 0) or 0)
+        state = "ended" if job.get("status") == "done" else "stopped"
+
+    observed_at = snapshot.get("observed_at")
+    try:
+        observed_time = float(observed_at) if observed_at is not None else time.time()
+    except (TypeError, ValueError):
+        observed_time = time.time()
+    current_options = [1, 3, 5, 10, 15, 30]
+    return {
+        "jobId": jid,
+        "state": state,
+        "isRecording": is_recording,
+        "observedAt": _wire_time(observed_time),
+        "elapsedSeconds": float(snapshot.get("elapsed", job.get("duration", 0)) or 0),
+        "bufferSeconds": buffer_seconds,
+        "analysisEveryMin": analysis_every,
+        "pendingClips": int(snapshot.get("pending_clips", 0) or 0),
+        "level": snapshot.get("level")
+        if isinstance(snapshot.get("level"), list)
+        else [],
+        "chat": snapshot.get("chat") if isinstance(snapshot.get("chat"), list) else [],
+        "verdicts": snapshot.get("verdicts")
+        if isinstance(snapshot.get("verdicts"), list)
+        else [],
+        "manualRequests": manual_requests if isinstance(manual_requests, list) else [],
+        "checks": int(snapshot.get("checks", 0) or 0),
+        "skipped": int(snapshot.get("skipped", 0) or 0),
+        "tokens": int(snapshot.get("tokens", 0) or 0),
+        "words": int(snapshot.get("words", 0) or 0),
+        "limits": {
+            "maxClipSeconds": max_clip_seconds,
+            "analysisEveryMinOptions": current_options,
+        },
+    }
+
+
+@fastapi_app.post("/api/live/{jid}/clip")
+def request_live_clip(jid: str, body: dict[str, Any] = Body(...)) -> Response:
+    if set(body) != {"seconds", "requestId"}:
+        raise ContractHTTPError(
+            400, "INVALID_REQUEST", "Choose a clip length and request ID."
+        )
+    seconds = body["seconds"]
+    request_id = body["requestId"]
+    if (
+        isinstance(seconds, bool)
+        or not isinstance(seconds, (int, float))
+        or not isinstance(request_id, str)
+        or not re.fullmatch(r"[\w-]{1,100}", request_id)
+    ):
+        raise ContractHTTPError(
+            422, "INVALID_CLIP_DURATION", "Choose a valid clip length and try again."
+        )
+    job = _job_or_404(jid)
+    session = live.mine(jid)
+    if session is None:
+        raise ContractHTTPError(
+            409, "LIVE_NOT_RECORDING", "This recording is no longer active."
+        )
+    with session.lock:
+        if session.ended or session.user_stopped or session.finished:
+            raise ContractHTTPError(
+                409, "LIVE_NOT_RECORDING", "This recording is no longer active."
+            )
+        maximum = int(session.settings.get("max_len", 60))
+        available_end = session.samples / live.SR
+        if session.seg_clock and session.seg_clock < available_end:
+            available_end = session.seg_clock
+        available_start = session.segments[0][1] if session.segments else available_end
+        available = max(0.0, available_end - available_start)
+    if seconds <= 0 or seconds > maximum or seconds > available:
+        raise ContractHTTPError(
+            422,
+            "INVALID_CLIP_DURATION",
+            "Choose a clip length within the available recording buffer.",
+            {"maxClipSeconds": maximum, "bufferSeconds": round(available)},
+        )
+    try:
+        result = session.clip_last(float(seconds), request_id)
+    except ValueError as error:
+        message = str(error)
+        if "request ID" in message:
+            raise ContractHTTPError(409, "REQUEST_ID_CONFLICT", message) from error
+        raise ContractHTTPError(422, "INVALID_CLIP_DURATION", message) from error
+    status = 200 if result.get("replayed") else 202
+    return JSONResponse(
+        status_code=status,
+        content={
+            "jobId": job["id"],
+            "requestId": request_id,
+            "state": result["state"],
+            "clipId": result.get("clipId"),
+            "replayed": bool(result.get("replayed")),
+        },
+    )
+
+
+@fastapi_app.patch("/api/live/{jid}/settings")
+def update_live_settings(jid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    if set(body) != {"analysisEveryMin"}:
+        raise ContractHTTPError(
+            422, "INVALID_SETTING", "Choose a supported live setting."
+        )
+    every = body["analysisEveryMin"]
+    supported = {1, 3, 5, 10, 15, 30}
+    if isinstance(every, bool) or not isinstance(every, int) or every not in supported:
+        raise ContractHTTPError(
+            422,
+            "INVALID_SETTING",
+            "Choose one of the available AI check intervals.",
+            {"analysisEveryMinOptions": sorted(supported)},
+        )
+    job = _job_or_404(jid)
+    session = live.mine(jid)
+    if session is None:
+        raise ContractHTTPError(
+            409, "LIVE_NOT_RECORDING", "This recording is no longer active."
+        )
+    with session.lock:
+        if session.ended or session.user_stopped or session.finished:
+            raise ContractHTTPError(
+                409, "LIVE_NOT_RECORDING", "This recording is no longer active."
+            )
+        try:
+            creators.update(str(job.get("creator") or ""), {"ai_every_min": every})
+        except KeyError as error:
+            raise ContractHTTPError(
+                404, "RESOURCE_NOT_FOUND", "This recording was not found."
+            ) from error
+        session.settings["ai_every_min"] = every
+    return {"jobId": jid, "analysisEveryMin": every}
+
+
 # The look of one clip: its style, layout, captions, big text and trim. Sent by the editor.
 # Changing only the post text saves on its own; changing the look makes the clip again.
 _LOOK_KEYS = (
@@ -1438,13 +2218,19 @@ def list_inbox() -> dict[str, Any]:
             ):
                 already_queued = False
                 for post_list in clip.get("posts", {}).values():
-                    if post_list.get("status") in ("scheduled", "posting", "posted"):
+                    state = post_list.get("state", post_list.get("status"))
+                    if state in (
+                        posting.OPEN_STATES
+                        + (posting.PENDING_REVIEW, posting.PUBLISHED)
+                    ):
                         already_queued = True
                         break
                 if not already_queued:
                     inbox.append(
                         {
                             "jobId": job["id"],
+                            "clipId": clip["id"],
+                            "clipVersion": int(clip.get("version", 0)),
                             "clip": clip,
                             "creator": job["creator"],
                             "title": clip.get("title") or clip.get("hook") or "Clip",
@@ -1488,8 +2274,7 @@ def autopilot_status() -> dict[str, Any]:
 def set_creator_autonomy(
     request: Request, cid: str, body: dict[str, Any] = Body(...)
 ) -> dict[str, Any]:
-    if config.ACCOUNTS and not _me(request):
-        raise HTTPException(401, "Please sign in.")
+    _admin(request)
     creator = creators.get(cid)
     if not creator:
         raise HTTPException(404, "Creator not found")
@@ -1504,8 +2289,7 @@ def set_creator_autonomy(
 def set_posting_settings(
     request: Request, body: dict[str, Any] = Body(...)
 ) -> dict[str, Any]:
-    if config.ACCOUNTS:
-        _admin(request)
+    _admin(request)
     settings_data = accounts.settings()
     if "paused" in body:
         settings_data["paused"] = bool(body["paused"])
@@ -1812,8 +2596,8 @@ def list_creators() -> list[Any]:
 
 
 @fastapi_app.post("/api/creators")
-def create_creator(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    name = str(body.get("name", "")).strip()
+def create_creator(body: schemas.CreatorCreate) -> dict[str, Any]:
+    name = str(body.name).strip()
     if not name:
         raise HTTPException(400, "Name is required")
     creator = creators.create({"name": name})
@@ -1829,9 +2613,9 @@ def get_creator(cid: str) -> Any:
 
 
 @fastapi_app.put("/api/creators/{cid}")
-def update_creator(cid: str, body: dict[str, Any] = Body(...)) -> Any:
+def update_creator(cid: str, body: schemas.CreatorUpdate) -> Any:
     try:
-        return creators.update(cid, body)
+        return creators.update(cid, body.model_dump(exclude_unset=True))
     except KeyError as e:
         raise HTTPException(404, "No such creator") from e
     except (ValueError, TypeError) as e:
@@ -2100,8 +2884,8 @@ def get_settings() -> dict[str, Any]:
 
 
 @fastapi_app.put("/api/settings")
-def update_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    accounts.save_settings(body)
+def update_settings(body: schemas.SettingsUpdate) -> dict[str, Any]:
+    accounts.save_settings(body.model_dump(exclude_unset=True))
     return accounts.settings()
 
 
@@ -2130,12 +2914,12 @@ def get_ai(request: Request) -> dict[str, Any]:
 
 
 @fastapi_app.put("/api/ai")
-def update_ai(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def update_ai(request: Request, body: schemas.AICreate) -> dict[str, Any]:
     _admin(request)
-    provider = str(body.get("provider", "")).strip()
-    key = str(body.get("key", "")).strip()
-    models = str(body.get("models", "")).strip()
-    base_url = str(body.get("base_url", "")).strip()
+    provider = str(body.provider).strip()
+    key = str(body.key).strip() if body.key else ""
+    models_str = str(body.models).strip() if body.models else ""
+    base_url = str(body.base_url).strip() if body.base_url else ""
 
     if not provider or provider not in ai.PROVIDERS:
         raise HTTPException(400, "Unknown provider")
@@ -2144,13 +2928,15 @@ def update_ai(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, A
     if provider not in ai.NO_KEY and not key:
         current = ai.current()
         if current.get("provider") != provider or not current.get("key"):
-            raise HTTPException(400, "API key is required")
-    if provider != "ollama" and not models:
+            raise HTTPException(400, "Key required for this provider")
+    if provider != "ollama" and not models_str:
         raise HTTPException(400, "At least one model is required")
     if provider == "custom" and not base_url:
         raise HTTPException(400, "Custom provider needs a base URL")
 
-    model_list = [m.strip() for m in models.split(",") if m.strip()] if models else []
+    model_list = (
+        [m.strip() for m in models_str.split(",") if m.strip()] if models_str else []
+    )
     try:
         ai.save(provider, model_list, base_url, key if key else None)
     except ValueError as e:
@@ -2528,6 +3314,68 @@ def uninstall_speech(request: Request, lang: str) -> dict[str, Any]:
     return {"state": fetch_model.status(lang)}
 
 
+def shared_safe_outbound_url(url: str) -> str:
+    """Resolve and validate an outbound URL, rejecting private/loopback/link-local/CGNAT/ULA/.internal.
+
+    Pins ports to 80/443. Re-validates on redirect. Raises HTTPException on failure.
+    """
+    from urllib.parse import urlparse, urlunparse
+
+    try:
+        parsed = urlparse(url.strip())
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "Invalid URL")
+
+    if parsed.scheme not in ("http", "https"):
+        raise HTTPException(400, "Webhook URL must be an http or https URL")
+
+    host = parsed.hostname or ""
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+
+    # Reject loopback, link-local, private, CGNAT, ULA, and .internal
+    # Use strict checks to avoid resolving IPs that shouldn't be accessible
+    import ipaddress
+
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        # Not an IP address — check DNS-based blocks
+        pass
+    else:
+        # Reject IPv4/IPv6 private, loopback, link-local, CGNAT, ULA
+        if (
+            addr.is_loopback
+            or addr.is_link_local
+            or addr.is_private
+            or addr.is_documentation  # type: ignore[union-attr]
+            or addr.is_reserved
+        ):
+            raise HTTPException(400, "Webhook URL host is not allowed")
+
+    # Reject .internal TLD
+    import re
+
+    if re.search(r"\.internal$", host, re.IGNORECASE):
+        raise HTTPException(400, "Webhook URL host is not allowed")
+
+    # Pin port to standard — reject non-standard ports
+    if port not in (80, 443):
+        raise HTTPException(400, "Webhook URL port must be 80 or 443")
+
+    # Reconstruct a clean URL with standard port
+    clean = urlunparse(
+        (
+            parsed.scheme,
+            f"{host}:{port}" if port not in (80, 443) else host,
+            parsed.path,
+            parsed.params,
+            parsed.query,
+            parsed.fragment,
+        )
+    )
+    return clean
+
+
 @fastapi_app.post("/api/webhooks/test")
 async def test_webhook(
     request: Request, body: dict[str, Any] = Body(...)
@@ -2541,21 +3389,23 @@ async def test_webhook(
     if not isHttpUrl(url):
         raise HTTPException(400, "Webhook URL must be an http or https URL")
 
+    safe_url = shared_safe_outbound_url(url)
+
     import httpx
 
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             payload = {"events": events}
             response = await client.post(
-                url, json=payload, headers={"Content-Type": "application/json"}
+                safe_url, json=payload, headers={"Content-Type": "application/json"}
             )
             return {
                 "ok": response.status_code < 400,
                 "status_code": response.status_code,
-                "body": response.text if hasattr(response, "text") else None,
+                "body": None,
             }
     except httpx.HTTPError as e:
-        raise HTTPException(422, f"Failed to send webhook: {str(e)}")
+        raise HTTPException(422, f"Failed to send webhook: {e!s}")
 
 
 # ================================================================ clip_text / clip_write

@@ -53,9 +53,7 @@ def main(data):
             "layout": "blur",
         }
         with ctx.as_user(user):
-            job = jobs.create(
-                {"type": "file", "name": "Look test"}, {}, enqueue=False
-            )
+            job = jobs.create({"type": "file", "name": "Look test"}, {}, enqueue=False)
             job.update(
                 status="done",
                 title="My stream",
@@ -150,9 +148,7 @@ def main(data):
             check("the picture is sent as a picture", r.media_type == "image/jpeg")
             check(
                 "a file that belongs to no clip is still refused",
-                fails_with(
-                    lambda: server.serve_media(job["id"], "words.json"), 404
-                ),
+                fails_with(lambda: server.serve_media(job["id"], "words.json"), 404),
             )
 
         # ---- somebody else's clip
@@ -166,9 +162,7 @@ def main(data):
             )
             check(
                 "someone else cannot read this clip's picture",
-                fails_with(
-                    lambda: server.serve_media(job["id"], "clip1.jpg"), 404
-                ),
+                fails_with(lambda: server.serve_media(job["id"], "clip1.jpg"), 404),
             )
         with ctx.as_user(user):
             check(

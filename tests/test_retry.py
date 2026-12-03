@@ -10,6 +10,7 @@ import tempfile
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-retry-")
 sys.path.insert(0, ".")
 from unittest.mock import patch
+
 from app import ai, brain, config
 
 fails = []

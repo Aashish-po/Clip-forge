@@ -2,16 +2,18 @@
 with its own empty data folder: nothing outside it is touched."""
 
 import os
+import shutil
 import sys
 import tempfile
 import zipfile
-import shutil
 
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-del-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
 from pathlib import Path
+
 import sqlalchemy as sa
+
 from app import account, auth, config, creators, ctx, db, jobs, posting
 
 db.init()

@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import collections
 import contextvars
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 _uid: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "clipgrid_uid", default=None
@@ -45,9 +46,8 @@ class _UserCtx:
 
     def __enter__(self) -> None:
         self.token = _uid.set(self.u)
-        return None
 
-    def __exit__(self, *exc: Any) -> None:
+    def __exit__(self, *exc: object) -> None:
         if self.token is not None:
             _uid.reset(self.token)
 

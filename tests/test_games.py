@@ -192,7 +192,7 @@ check(
 
 # ---- an eight-hour stream must not keep a name for every second of it
 users, kept = {}, 0
-for t in range(0, 3000):
+for t in range(3000):
     users.setdefault(t, set()).add(f"person{t}")
     kept = live._trim_names(users, t, kept)
 check("the chat names of a whole stream are not kept", len(users) <= 700, True)

@@ -3,34 +3,39 @@
 from __future__ import annotations
 
 import collections
+import itertools
 import json
+import logging
+import math
 import re
 import socket
 import ssl
 import subprocess
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
-from collections.abc import Mapping
+
 import numpy as np
+
+from app import auth, creators, media
 
 from . import (
     alerts,
-    auth,
     brain,
     config,
-    creators,
     ctx,
     facecam,
     games,
     hashtags,
     jobs,
     load,
-    media,
     transcribe,
     usage,
 )
+
+logger = logging.getLogger(__name__)
 
 # ":username!user@host PRIVMSG #channel :the message"
 _NICK = re.compile(r"(?m)^:([A-Za-z0-9_]{2,25})!")
@@ -110,7 +115,7 @@ def resolve(url: str) -> dict[str, Any]:
     try:
         with yt_dlp.YoutubeDL(cast(Any, opts)) as ydl:
             raw_info = ydl.extract_info(url, download=False)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         if media.note_refusal(url, e):
             raise NotLive(media.YT_BLOCKED) from e
         raise NotLive(str(e)[-200:]) from e
@@ -220,6 +225,25 @@ class Session:
         self.last_ai = 0.0
         self.tokens = 0
         self.manual: list[dict[str, Any]] = []
+        self.manual_requests: dict[str, dict[str, Any]] = {}
+        self.manual_clip_requests: dict[str, str] = {}
+        self._manual_request_local = threading.local()
+        persisted_live = job.get("live")
+        if isinstance(persisted_live, dict):
+            stored_requests = persisted_live.get("manual_requests")
+            if isinstance(stored_requests, list):
+                for request in stored_requests:
+                    if isinstance(request, dict) and isinstance(
+                        request.get("requestId"), str
+                    ):
+                        self.manual_requests[request["requestId"]] = dict(request)
+            stored_clip_requests = persisted_live.get("manual_clip_requests")
+            if isinstance(stored_clip_requests, dict):
+                self.manual_clip_requests = {
+                    str(clip_id): str(request_id)
+                    for clip_id, request_id in stored_clip_requests.items()
+                    if isinstance(clip_id, str) and isinstance(request_id, str)
+                }
         self.n = 0
         self.spike: dict[str, Any] | None = (
             None  # a jump in loudness or chat waiting for its transcript
@@ -301,8 +325,8 @@ class Session:
         if self.game:
             try:
                 self.job["game"] = self.game
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/live.py:326: %s", exc)
         return self.game
 
     # ---------------------------------------------------------------- recording
@@ -331,6 +355,10 @@ class Session:
         jobs.save(self.job)
         if proc and proc.poll() is None:
             proc.terminate()
+
+    def shutdown(self) -> None:
+        """Graceful shutdown: stop recording threads and terminate ffmpeg processes."""
+        self.stop("Shutting down")
 
     def _ingest(self) -> None:
         """Record the stream. However this ends, even when ffmpeg cannot start at all, the session is marked as
@@ -545,7 +573,7 @@ class Session:
                 while not self.stop_flag.is_set() and not self.ended:
                     try:
                         data = s.recv(8192)
-                    except socket.timeout:
+                    except TimeoutError:
                         continue
                     if not data:
                         break
@@ -569,8 +597,8 @@ class Session:
                                         self.chat_users, second, self.chat_kept
                                     )
                 s.close()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ignored exception at app/live.py:598: %s", exc)
             self.chat_on = False
             self.stop_flag.wait(5)
 
@@ -850,7 +878,7 @@ class Session:
         self.verdicts.append(dict(v, result=result))
         del self.verdicts[:-6]
 
-    CLIP_WORDS = re.compile(r"\bclip(\s+(it|that|this))?\b", re.I)
+    CLIP_WORDS = re.compile(r"\bclip(\s+(it|that|this))?\b", re.IGNORECASE)
     SAID_BEFORE, SAID_AFTER, SAID_GAP = 60, 15, 30
 
     def _triggers(self, new_words: list[dict[str, Any]]) -> None:
@@ -931,9 +959,27 @@ class Session:
             )
             if req.get("why"):
                 c["reason"] = req["why"]
-            self._add_clip(c)
+            request_id = str(req.get("request_id") or "")
+            if request_id in self.manual_requests:
+                self.manual_requests[request_id]["state"] = "processing"
+                self._persist_manual_requests()
+            try:
+                self._manual_request_local.request_id = request_id or None
+                self._add_clip(c)
+            except Exception as error:
+                if request_id in self.manual_requests:
+                    self.manual_requests[request_id].update(
+                        state="failed",
+                        error=str(error)[-200:],
+                    )
+                    self._persist_manual_requests()
+                    continue
+                raise
+            finally:
+                self._manual_request_local.request_id = None
 
-    def _add_clip(self, c: dict[str, Any]) -> None:
+    def _add_clip(self, c: dict[str, Any]) -> str:
+        request_id = getattr(self._manual_request_local, "request_id", None)
         self.n += 1
         c.update(
             id=f"clip{self.n:03d}",
@@ -963,10 +1009,58 @@ class Session:
             )
         with self.lock:
             self.job["clips"].append(c)
-        jobs.save(self.job)
+            if request_id:
+                self.manual_clip_requests[str(c["id"])] = request_id
+        if request_id:
+            self._persist_manual_requests()
+        else:
+            jobs.save(self.job)
         jobs.submit_live(lambda clip_item=c: self._render(clip_item))
+        return str(c["id"])
 
     def _render(self, clip: dict[str, Any]) -> None:
+        try:
+            self._render_clip(clip)
+        except Exception as error:
+            clip.update(status="error", error=media_safe(error))
+            jobs.save(self.job)
+            self._finish_manual_request(clip, str(error))
+            raise
+        if clip.get("status") == "done":
+            self._finish_manual_request(clip)
+        elif clip.get("status") == "error":
+            self._finish_manual_request(
+                clip, str(clip.get("error") or "Clip rendering failed.")
+            )
+
+    def _finish_manual_request(self, clip: dict[str, Any], error: str = "") -> None:
+        with self.lock:
+            request_id = self.manual_clip_requests.pop(str(clip.get("id") or ""), None)
+            if not request_id:
+                return
+            request = self.manual_requests.get(request_id)
+            if request:
+                request["state"] = "failed" if error else "completed"
+                if error:
+                    request["error"] = error[-200:]
+                else:
+                    request["clipId"] = str(clip["id"])
+        self._persist_manual_requests()
+
+    def _persist_manual_requests(self) -> None:
+        with self.lock:
+            snapshot = self.job.get("live")
+            if not isinstance(snapshot, dict):
+                snapshot = {}
+                self.job["live"] = snapshot
+            snapshot["manual_requests"] = list(self.manual_requests.values())[-50:]
+            snapshot["manual_clip_requests"] = dict(
+                list(self.manual_clip_requests.items())[-50:]
+            )
+            snapshot["observed_at"] = time.time()
+        jobs.save(self.job)
+
+    def _render_clip(self, clip: dict[str, Any]) -> None:
         """Runs on the render worker: copy the needed buffer pieces, then make the clip."""
         # The picture comes a few seconds behind the sound, and after a hiccup on the stream it can be a
         # minute behind. Wait for it while it is still being written: a clip is never cut down to a stub.
@@ -1002,7 +1096,7 @@ class Session:
             )
             jobs.save(self.job)
             return
-        if any(b[1] > a[2] + 2.0 for a, b in zip(segs, segs[1:])):
+        if any(b[1] > a[2] + 2.0 for a, b in itertools.pairwise(segs)):
             # Pieces are missing in the middle: the clip would come out short, with its captions early.
             clip.update(
                 status="error",
@@ -1111,19 +1205,49 @@ class Session:
                     )
             if len(diffs) >= 4:
                 return float(np.median(diffs))
-        except Exception:  # noqa: BLE001 - fall back to the piece clock
-            pass
+        except Exception as exc:  # noqa: BLE001 - fall back to the piece clock
+            logger.debug("Ignored exception at app/live.py:1206: %s", exc)
         return guess
 
-    def clip_last(self, seconds: float) -> None:
-        end = self.samples / SR
-        if self.seg_clock and self.seg_clock < end:
-            end = (
-                self.seg_clock
-            )  # the picture has not caught up with the sound: clip what was recorded
-        if end < 5:
-            raise ValueError("Nothing has been recorded yet.")
-        self.manual.append({"start": max(0.0, end - seconds), "end": end})
+    def clip_last(
+        self, seconds: float, request_id: str | None = None
+    ) -> dict[str, Any]:
+        if not math.isfinite(seconds) or seconds <= 0:
+            raise ValueError("Choose a clip length greater than zero.")
+        with self.lock:
+            if self.ended or self.user_stopped or self.finished:
+                raise ValueError("This recording has ended.")
+            if request_id and request_id in self.manual_requests:
+                existing = self.manual_requests[request_id]
+                if existing["seconds"] != seconds:
+                    raise ValueError(
+                        "That request ID was already used for a different clip length."
+                    )
+                return {**existing, "replayed": True}
+            end = self.samples / SR
+            if self.seg_clock and self.seg_clock < end:
+                end = self.seg_clock
+            if end < 5:
+                raise ValueError("Nothing has been recorded yet.")
+            start = max(0.0, end - seconds)
+            if end - start + 0.001 < seconds:
+                raise ValueError(
+                    "There is not enough recorded video for that clip length."
+                )
+            request: dict[str, Any] = {"start": start, "end": end}
+            result: dict[str, Any] = {
+                "requestId": request_id,
+                "seconds": seconds,
+                "state": "queued",
+                "clipId": None,
+            }
+            if request_id:
+                request["request_id"] = request_id
+                self.manual_requests[request_id] = result
+            self.manual.append(request)
+        if request_id:
+            self._persist_manual_requests()
+        return {**result, "replayed": False}
 
     def _publish(self) -> None:
         elapsed = self.samples / SR
@@ -1153,6 +1277,11 @@ class Session:
                     "every_min": int(self.settings.get("ai_every_min", 3)) or 3,
                     "auto": None,
                     "pending_clips": len(self.manual),
+                    "manual_requests": list(self.manual_requests.values())[-50:],
+                    "manual_clip_requests": dict(
+                        list(self.manual_clip_requests.items())[-50:]
+                    ),
+                    "observed_at": time.time(),
                 },
             )
         jobs.save(self.job)
@@ -1164,12 +1293,14 @@ class Session:
             busy = False
             try:
                 if (
-                    not self.user_stopped and not self.ended
-                ):  # a recording cannot run for ever
-                    if time.time() - self.started_at > config.MAX_LIVE_HOURS * 3600:
-                        self.stop(
-                            f"Stopped after {config.MAX_LIVE_HOURS:g} hours, the longest one recording can run"
-                        )
+                    not self.user_stopped
+                    and not self.ended
+                    # a recording cannot run for ever
+                    and time.time() - self.started_at > config.MAX_LIVE_HOURS * 3600
+                ):
+                    self.stop(
+                        f"Stopped after {config.MAX_LIVE_HOURS:g} hours, the longest one recording can run"
+                    )
                 self._scan_segments()
                 busy = self._transcribe_step()
                 if not started and self.samples:
@@ -1316,6 +1447,45 @@ def recover(job: dict[str, Any]) -> None:
     c = creators.get(str(job["creator"])) or dict(creators.DEFAULTS)
     s = Session(job, c)
     s.ended, s.end_note = True, "Recording stopped when the app closed"
+    clips_by_id = {
+        str(clip["id"]): clip
+        for clip in job["clips"]
+        if isinstance(clip, dict) and clip.get("id")
+    }
+    s.manual_clip_requests = {
+        clip_id: request_id
+        for clip_id, request_id in s.manual_clip_requests.items()
+        if clip_id in clips_by_id and request_id in s.manual_requests
+    }
+    for request_id, request in s.manual_requests.items():
+        if request.get("state") not in {"queued", "processing"}:
+            continue
+        clip_id = next(
+            (
+                clip
+                for clip, owner_request in s.manual_clip_requests.items()
+                if owner_request == request_id
+            ),
+            None,
+        )
+        clip = clips_by_id.get(clip_id) if clip_id else None
+        if clip and clip.get("status") == "done":
+            request.update(state="completed", clipId=clip_id)
+            s.manual_clip_requests.pop(clip_id, None)  # type: ignore
+        elif clip and clip.get("status") == "queued":
+            request["state"] = "processing"
+        elif clip and clip.get("status") == "error":
+            request.update(
+                state="failed",
+                error=str(clip.get("error") or "Clip rendering failed.")[-200:],
+            )
+            s.manual_clip_requests.pop(clip_id, None)  # type: ignore
+        else:
+            request.update(
+                state="failed",
+                error="The app restarted before this clip request could finish.",
+            )
+    s._persist_manual_requests()
     _pieces_on_disk(s)
     try:
         raw_words = json.loads((s.dir / "words.json").read_text(encoding="utf-8"))
@@ -1497,8 +1667,8 @@ def watch_loop() -> None:
         t0 = time.time()
         try:
             list(pool.map(_watch_user, auth.user_ids()))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/live.py:1668: %s", exc)
         time.sleep(max(15.0, 120.0 - (time.time() - t0)))
 
 

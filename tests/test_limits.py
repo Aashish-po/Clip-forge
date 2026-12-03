@@ -24,7 +24,7 @@ for k in (
     os.environ.pop(k, None)
 os.environ.update(DATABASE_URL="", CLIPGRID_MAX_LIVE="20")
 
-from app import auth, config, creators, ctx, db, live, load  # noqa: E402
+from app import auth, config, creators, ctx, db, live, load
 
 db.init()
 fails = []

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from . import config, roman, templates
 from .media import NO_WINDOW, run
@@ -76,7 +76,7 @@ class _Font:
     """Measures text exactly as the renderer will draw it, so every word can be placed by hand: the highlighted
     word can grow without pushing its neighbours, and the heading box fits its text."""
 
-    _cache: dict[str, _Font] = {}
+    _cache: ClassVar[dict[str, _Font]] = {}
 
     def __init__(self, name: str) -> None:
         import struct
@@ -150,7 +150,7 @@ def needed_height(look: Mapping[str, Any] | None) -> int:
     cap = look.get("cap") if isinstance(look.get("cap"), Mapping) else {}
     size = int(cap.get("size", 132)) if isinstance(cap, Mapping) else 132
     zoom = str(look.get("layout")) == "zoom"
-    height = int(round(H * (size / 132.0) * (1.35 if zoom else 1.0) * SLACK))
+    height = round(H * (size / 132.0) * (1.35 if zoom else 1.0) * SLACK)
     if height >= 1500:
         return 1080
     if height >= 1000:
@@ -231,7 +231,7 @@ def geometry(src_w: int, src_h: int, layout: str) -> tuple[str, int, int, int]:
     if chosen not in LAYOUTS:
         chosen = "blur"
     if chosen in ("blur", "fit"):
-        fg_h = min(H, int(round(W * src_h / max(1, src_w) / 2.0)) * 2)
+        fg_h = min(H, round(W * src_h / max(1, src_w) / 2.0) * 2)
     elif chosen == "zoom":
         fg_h = 1000
     else:
@@ -311,7 +311,7 @@ def _hook_events(
             line = line.upper()
         cy = y - line_h * (len(lines) - 1) / 2.0 + i * line_h - f.cap_shift(size)
         ev.append(
-            f"Dialogue: 4,{span},Hook,,0,0,0,,{{\\an5\\pos({W // 2},{cy:.0f})\\fad(160,0)\\fs{size}\\c&H{str(hk.get('color', HOOK['ink']))}&}}{line}"
+            f"Dialogue: 4,{span},Hook,,0,0,0,,{{\\an5\\pos({W // 2},{cy:.0f})\\fad(160,0)\\fs{size}\\c&H{hk.get('color', HOOK['ink'])!s}&}}{line}"
         )
     return ev
 
@@ -462,7 +462,7 @@ def _filter(
         # the play and the face at the same time.
         fx, fy, fw, fh = (int(v) for v in facecam)
         if fw > 8 and fh > 8:
-            pip_h = max(2, int(round(PIP_W * fh / fw)))
+            pip_h = max(2, round(PIP_W * fh / fw))
             return (
                 f"[0:v]fps={config.OUT_FPS},split=2[base][fc];"
                 f"[base]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[b];"
@@ -501,9 +501,7 @@ def _hook_y(
     """Where the heading goes. In the gameplay layout the webcam sits in the top corner, so a heading
     across the top would run under it: it goes just below the picture instead."""
     if layout == "gameplay" and facecam and len(facecam) == 4 and float(facecam[2]) > 8:
-        return (
-            PIP_MARGIN + int(round(PIP_W * float(facecam[3]) / float(facecam[2]))) + 32
-        )
+        return PIP_MARGIN + round(PIP_W * float(facecam[3]) / float(facecam[2])) + 32
     return hook_y
 
 
@@ -536,8 +534,8 @@ def render_clip(
         clip_layout = str(clip.get("layout", "blur"))
     layout, fg_h, hook_y, cap_y = geometry(src_w, src_h, clip_layout)
     if isinstance(look, Mapping):
-        hook_y = int(round(H * float(look["hook"]["y"]) / 100.0))
-        cap_y = int(round(H * float(look["cap"]["y"]) / 100.0))
+        hook_y = round(H * float(look["hook"]["y"]) / 100.0)
+        cap_y = round(H * float(look["cap"]["y"]) / 100.0)
     raw_face = clip.get("facecam")
     face: Sequence[int | float] | None = (
         raw_face
@@ -667,6 +665,7 @@ def _render_in(
             base + enc + [f"{name}.mp4"],
             cwd=work,
             capture_output=True,
+            check=False,
             text=True,
             encoding="utf-8",
             errors="replace",

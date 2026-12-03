@@ -1,44 +1,47 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-let hasDirtyEditor = false;
+interface UnsavedChangesOptions {
+  warnOnNavigate?: boolean;
+}
+
+let editorDirty = false;
 const listeners = new Set<() => void>();
 
-function notify() {
-  for (const listener of listeners) listener();
+function setEditorDirty(dirty: boolean): void {
+  if (editorDirty === dirty) return;
+  editorDirty = dirty;
+  listeners.forEach((listener) => listener());
 }
 
-export function setEditorDirty(next: boolean) {
-  if (hasDirtyEditor === next) return;
-  hasDirtyEditor = next;
-  notify();
-}
-
-function subscribe(listener: () => void) {
+function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-function snapshot() {
-  return hasDirtyEditor;
+function getEditorDirty(): boolean {
+  return editorDirty;
 }
 
-export function useUnsavedChanges(isDirty: boolean) {
+export function useEditorDirty(): boolean {
+  return useSyncExternalStore(subscribe, getEditorDirty, () => false);
+}
+
+export function useUnsavedChanges(
+  isDirty: boolean,
+  options: UnsavedChangesOptions = {},
+): void {
   useEffect(() => {
     setEditorDirty(isDirty);
     return () => setEditorDirty(false);
   }, [isDirty]);
 
   useEffect(() => {
-    if (!isDirty) return;
-    const protectUnload = (event: BeforeUnloadEvent) => {
+    if (options.warnOnNavigate === false || !isDirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
-    window.addEventListener("beforeunload", protectUnload);
-    return () => window.removeEventListener("beforeunload", protectUnload);
-  }, [isDirty]);
-}
-
-export function useEditorDirty() {
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty, options.warnOnNavigate]);
 }

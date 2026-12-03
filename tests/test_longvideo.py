@@ -7,7 +7,7 @@ import tracemalloc
 import numpy as np
 
 sys.path.insert(0, ".")
-from app import media  # noqa: E402
+from app import media
 
 fails = []
 

@@ -30,11 +30,11 @@ def user(email):
 a, b = user("pieces-a@example.com"), user("pieces-b@example.com")
 # uploading needs a confirmed email; the test server sends no email, so the two accounts are confirmed in its database
 sys.path.insert(0, os.getcwd())
-import time  # noqa: E402
+import time
 
-import sqlalchemy as sa  # noqa: E402
+import sqlalchemy as sa
 
-from app import db  # noqa: E402
+from app import db
 
 db.init()
 with db.engine.begin() as cn:
@@ -60,7 +60,7 @@ s = a.post(
 ).json()
 check("a big file is split into pieces", s.get("parts") == 3, str(s))
 part = s["part"]
-piece = lambda i: data[i * part : (i + 1) * part]  # noqa: E731
+piece = lambda i: data[i * part : (i + 1) * part]
 check(
     "someone else cannot add to my upload",
     b.put(f"/api/upload/{s['id']}/0", content=piece(0), headers=H).status_code == 404,

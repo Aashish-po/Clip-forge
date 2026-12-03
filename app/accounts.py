@@ -21,13 +21,7 @@ _lock = threading.RLock()
 _states: dict[
     str, tuple[str, float, str]
 ] = {}  # one-time values for the connect redirects: state -> (user id, when, platform)
-
-SECRET_KEYS = ("discord_webhook", "telegram_token", "whatsapp_token", "sms_token")
 SETTING_DEFAULTS: dict[str, Any] = {
-    "discord_webhook": "",
-    "telegram_token": "",
-    "telegram_chat": "",
-    "whatsapp_token": "",
     "whatsapp_phone_id": "",
     "whatsapp_number": "",
     "sms_sid": "",
@@ -39,6 +33,18 @@ SETTING_DEFAULTS: dict[str, Any] = {
     "last_digest": "",
     "tour_done": False,
 }
+SECRET_KEYS: frozenset[str] = frozenset(
+    {
+        "access_token",
+        "refresh_token",
+        "client_seet",
+        "api_key",
+        "secret",
+        "token",
+        "sms_sid",
+        "sms_token",
+    }
+)
 
 YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
 IG = "https://graph.instagram.com"
@@ -140,9 +146,7 @@ def app_keys(name: str) -> tuple[str, str]:
 def instagram_login_config_id() -> str:
     saved = _apps_saved().get("instagram") or {}
     return str(
-        saved.get("login_config_id")
-        or config.env("CLIPGRID_IG_LOGIN_CONFIG_ID")
-        or ""
+        saved.get("login_config_id") or config.env("CLIPGRID_IG_LOGIN_CONFIG_ID") or ""
     ).strip()
 
 
@@ -170,7 +174,9 @@ def apps_public() -> dict[str, dict[str, Any]]:
         cid, secret = app_keys(name)
         login_config_id = instagram_login_config_id() if platform == "instagram" else ""
         out[platform] = {
-            "ready": bool(cid and secret and (platform != "instagram" or login_config_id)),
+            "ready": bool(
+                cid and secret and (platform != "instagram" or login_config_id)
+            ),
             "id_label": APPS[name][0],
             "secret_label": APPS[name][1],
             "id_hint": cid[:6] + "…" if len(cid) > 10 else cid,
@@ -210,7 +216,9 @@ def save_app(
         if not login_config_id:
             raise ValueError("Paste the Facebook Login for Business configuration ID.")
         if not re.fullmatch(r"\d{4,200}", login_config_id):
-            raise ValueError("Paste the numeric configuration ID from Meta for Developers.")
+            raise ValueError(
+                "Paste the numeric configuration ID from Meta for Developers."
+            )
     with _lock:
         data = dict(_apps_saved())
         data[name] = {"id": cid, "secret": secret}
@@ -740,17 +748,13 @@ def _ig_token(acc: dict[str, Any]) -> str:
             ).json()
             acc.update(token=r["access_token"], token_time=time.time())
             _put(acc)
-        except Exception:  # noqa: BLE001 - keep using the current token until it truly expires
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/accounts.py:745: %s", exc)
     return str(acc["token"])
 
 
 def _ig_api(acc: dict[str, Any]) -> str:
-    return (
-        IG_GRAPH
-        if acc.get("auth_type") == "facebook_login_business"
-        else IG
-    )
+    return IG_GRAPH if acc.get("auth_type") == "facebook_login_business" else IG
 
 
 def instagram_upload(
@@ -853,8 +857,8 @@ def instagram_upload(
             .json()
             .get("permalink", "")
         )
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Ignored exception at app/accounts.py:854: %s", exc)
     return str(pub["id"]), link
 
 
@@ -915,6 +919,12 @@ def _tt_tokens(form: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+import logging
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
 def _tiktok_finish(code: str) -> dict[str, Any]:
     tok = _tt_tokens(
         {
@@ -944,8 +954,12 @@ def _tiktok_finish(code: str) -> dict[str, Any]:
             if info.get("creator_username")
             else str(info.get("creator_nickname") or acc["name"])
         )
-    except Exception:  # noqa: BLE001 - the name is only for showing
-        pass
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        logger.warning(
+            "Could not fetch TikTok creator profile for open_id=%s: %s",
+            acc["open_id"],
+            exc,
+        )
     _put(acc)
     return acc
 

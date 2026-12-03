@@ -1,233 +1,279 @@
-import React, { useState, useEffect, useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
-import { apiFetch } from "../lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { apiFetch, usePoll } from "../lib/api";
+import {
+  fetchLiveStatus,
+  requestLiveClip,
+  updateLiveSettings,
+} from "../lib/live";
 import { PageHeader } from "../components/ui";
-
-interface VerdictEntry {
-  t: number;
-  result: string;
-  score?: number;
-  reason?: string;
-  clip_id?: string;
-}
-
-interface LiveStatus {
-  elapsed: number;
-  buffer_sec: number;
-  level: number[];
-  chat: number[];
-  spikes?: number[];
-  checks: number;
-  skipped: number;
-  tokens: number;
-  words: number;
-  verdicts: VerdictEntry[];
-  every_min: number;
-  pending_clips: number;
-  is_recording?: boolean;
-}
-
-interface FallbackJob {
-  id: string;
-  status?: string;
-  duration?: number;
-  level?: number[];
-  chat?: number[];
-  spikes?: number[];
-  checks?: number;
-  skipped?: number;
-  tokens?: number;
-  words?: number;
-  verdicts?: VerdictEntry[];
-  every_min?: number;
-  pending_clips?: number;
-  is_recording?: boolean;
-}
-
-const INITIAL_STATUS: LiveStatus = {
-  elapsed: 0,
-  buffer_sec: 0,
-  level: [],
-  chat: [],
-  spikes: [],
-  checks: 0,
-  skipped: 0,
-  tokens: 0,
-  words: 0,
-  verdicts: [],
-  every_min: 3,
-  pending_clips: 0,
-  is_recording: false,
-};
-
-const StatTile = ({
-  label,
-  value,
-}: {
-  label: string;
-  value: string | number;
-}) => (
-  <div className="card p-4 flex-1">
-    <p className="muted tiny uppercase mb-1">{label}</p>
-    <p className="text-xl font-bold">{value}</p>
-  </div>
-);
-
-function useLiveStatus(jid: string): LiveStatus {
-  const [status, setStatus] = useState<LiveStatus>(INITIAL_STATUS);
-
-  useEffect(() => {
-    let mounted = true;
-    let inFlight = false;
-
-    async function fetchStatus() {
-      if (inFlight || !jid) return;
-      inFlight = true;
-      try {
-        try {
-          const data = await apiFetch<LiveStatus>(
-            `/api/live/${encodeURIComponent(jid)}/status`,
-          );
-          if (mounted) {
-            setStatus({
-              ...INITIAL_STATUS,
-              ...data,
-              level: Array.isArray(data.level) ? data.level : [],
-              chat: Array.isArray(data.chat) ? data.chat : [],
-              verdicts: Array.isArray(data.verdicts) ? data.verdicts : [],
-            });
-          }
-          return;
-        } catch {
-          const jobs = await apiFetch<FallbackJob[]>("/api/jobs");
-          const job = Array.isArray(jobs)
-            ? jobs.find((j) => j.id === jid)
-            : undefined;
-          if (job && job.status === "live" && mounted) {
-            setStatus({
-              elapsed: job.duration ?? 0,
-              buffer_sec: 0,
-              level: Array.isArray(job.level) ? job.level : [],
-              chat: Array.isArray(job.chat) ? job.chat : [],
-              checks: job.checks ?? 0,
-              skipped: job.skipped ?? 0,
-              tokens: job.tokens ?? 0,
-              words: job.words ?? 0,
-              verdicts: Array.isArray(job.verdicts) ? job.verdicts : [],
-              every_min: job.every_min ?? 3,
-              pending_clips: job.pending_clips ?? 0,
-            });
-          }
-        }
-      } catch {
-        // Ignore transient polling errors.
-      } finally {
-        inFlight = false;
-      }
-    }
-
-    void fetchStatus();
-    const interval = window.setInterval(() => {
-      void fetchStatus();
-    }, 3000);
-
-    return () => {
-      mounted = false;
-      window.clearInterval(interval);
-    };
-  }, [jid]);
-
-  return status;
-}
 
 interface LiveConsoleProps {
   jid?: string;
+}
+
+interface LiveJobOption {
+  id: string;
+  title?: string;
+  status?: string;
+}
+
+function requestId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function StatTile({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="card p-4">
+      <p className="muted tiny uppercase mb-1">{label}</p>
+      <p className="text-xl font-bold">{value}</p>
+    </div>
+  );
 }
 
 export default function LiveConsole({
   jid: initialJid,
 }: LiveConsoleProps = {}) {
   const [searchParams] = useSearchParams();
-  const activeJid = initialJid || searchParams.get("job") || "";
+  const navigate = useNavigate();
+  const jobId = initialJid || searchParams.get("job") || "";
+  const listJobs = useCallback(
+    (signal: AbortSignal) => apiFetch<LiveJobOption[]>("/api/jobs", { signal }),
+    [],
+  );
+  const jobPoll = usePoll(listJobs, 10_000, !jobId);
+  const activeJobs = (jobPoll.data ?? []).filter(
+    (job) => job.status === "live",
+  );
+  const poll = useCallback(
+    (signal: AbortSignal) => fetchLiveStatus(jobId, signal),
+    [jobId],
+  );
+  const {
+    data: liveStatus,
+    loading,
+    error,
+    reload,
+  } = usePoll(poll, 3000, Boolean(jobId));
+  const [clippingSeconds, setClippingSeconds] = useState<number | null>(null);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [pendingRequestId, setPendingRequestId] = useState("");
+  const [pendingRequestSeconds, setPendingRequestSeconds] = useState<
+    number | null
+  >(null);
+  const [actionMessage, setActionMessage] = useState("");
+  const [actionError, setActionError] = useState("");
 
-  const liveStatus = useLiveStatus(activeJid);
-  const [isRecording, setIsRecording] = useState<boolean>(false);
-  const [aiEvery, setAiEvery] = useState<number>(liveStatus.every_min);
-  const [customClipSec] = useState<number>(30);
-  const [clippingSec, setClippingSec] = useState<number | null>(null);
-  const [actionMsg, setActionMsg] = useState<string>("");
-  const [errorMsg, setErrorMsg] = useState<string>("");
-
+  const [clock, setClock] = useState<number | null>(null);
   useEffect(() => {
-    setAiEvery(liveStatus.every_min);
-    setIsRecording(liveStatus.is_recording ?? false);
-  }, [liveStatus.every_min, liveStatus.is_recording]);
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const isStale = Boolean(
+    liveStatus &&
+    clock !== null &&
+    clock - new Date(liveStatus.observedAt).getTime() > 10_000,
+  );
 
   const handleClipLast = useCallback(
     async (seconds: number) => {
-      if (!activeJid || liveStatus.elapsed < seconds || !isRecording) return;
-      setClippingSec(seconds);
-      setActionMsg("");
-      setErrorMsg("");
+      if (!jobId || !liveStatus?.isRecording) return;
+      setClippingSeconds(seconds);
+      setActionMessage("");
+      setActionError("");
+      const currentRequestId =
+        pendingRequestSeconds === seconds && pendingRequestId
+          ? pendingRequestId
+          : requestId();
+      setPendingRequestId(currentRequestId);
+      setPendingRequestSeconds(seconds);
       try {
-        await apiFetch(`/api/live/${encodeURIComponent(activeJid)}/clip`, {
-          method: "POST",
-          body: JSON.stringify({ seconds }),
-        });
-        setActionMsg(`Triggered clip for last ${seconds}s.`);
-      } catch (err: unknown) {
-        setErrorMsg(
-          err instanceof Error
-            ? err.message
-            : `Failed to clip last ${seconds}s`,
+        const result = await requestLiveClip(jobId, seconds, currentRequestId);
+        setPendingRequestId("");
+        setPendingRequestSeconds(null);
+        setActionMessage(
+          result.replayed
+            ? "This clip request was already received."
+            : `Clip request ${result.state}.`,
+        );
+        reload();
+      } catch (reason: unknown) {
+        setActionError(
+          reason instanceof Error
+            ? reason.message
+            : "Could not request a clip.",
         );
       } finally {
-        setClippingSec(null);
+        setClippingSeconds(null);
       }
     },
-    [activeJid, liveStatus.elapsed, isRecording],
+    [
+      jobId,
+      liveStatus?.isRecording,
+      pendingRequestId,
+      pendingRequestSeconds,
+      reload,
+    ],
   );
+
+  const handleFrequencyChange = async (value: number) => {
+    if (!jobId || !liveStatus?.isRecording) return;
+    setSettingsSaving(true);
+    setActionError("");
+    setActionMessage("");
+    try {
+      await updateLiveSettings(jobId, value);
+      setActionMessage("AI check frequency updated.");
+      reload();
+    } catch (reason: unknown) {
+      setActionError(
+        reason instanceof Error
+          ? reason.message
+          : "Could not update the frequency.",
+      );
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
 
   useEffect(() => {
     const handleHotkey = (event: KeyboardEvent) => {
-      if (
-        (event.key === "c" || event.key === "C") &&
-        event.target === document.body
-      ) {
-        const seconds = Number(customClipSec);
-        if (!Number.isNaN(seconds) && seconds > 0) {
-          void handleClipLast(seconds);
-        }
+      const target = event.target;
+      const editing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+      if (!editing && (event.key === "c" || event.key === "C")) {
+        event.preventDefault();
+        void handleClipLast(30);
       }
     };
     window.addEventListener("keydown", handleHotkey);
     return () => window.removeEventListener("keydown", handleHotkey);
-  }, [customClipSec, handleClipLast]);
+  }, [handleClipLast]);
 
-  const canClip = isRecording && !!activeJid && clippingSec === null;
-  const canClip30 = canClip && liveStatus.elapsed >= 30;
-  const canClip60 = canClip && liveStatus.elapsed >= 60;
+  if (!jobId) {
+    return (
+      <div className="page">
+        <PageHeader
+          title="Live Console"
+          subtitle="Monitor an active recording and request clips."
+        />
+        <section className="card stack max-w-2xl">
+          <h2 className="card-title">Choose a recording</h2>
+          {jobPoll.error && (
+            <p className="text-danger" role="alert">
+              Could not load active recordings: {jobPoll.error}
+            </p>
+          )}
+          {jobPoll.loading ? (
+            <p className="muted" role="status">
+              Finding active recordings…
+            </p>
+          ) : activeJobs.length ? (
+            <ul className="stack tight">
+              {activeJobs.map((job) => (
+                <li
+                  key={job.id}
+                  className="row-between gap-3 border-b border-line-soft py-2"
+                >
+                  <span>{job.title || "Live recording"}</span>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() =>
+                      navigate(`/app/live?job=${encodeURIComponent(job.id)}`)
+                    }
+                  >
+                    Open console
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">
+              No active recordings are available. Start one from the existing
+              recording workflow.
+            </p>
+          )}
+          <Link className="btn-secondary w-fit" to="/app/discover">
+            Browse Live now
+          </Link>
+        </section>
+      </div>
+    );
+  }
+
+  if (loading && !liveStatus) {
+    return (
+      <div className="page">
+        <PageHeader
+          title="Live Console"
+          subtitle="Connecting to the recording…"
+        />
+        <section className="card max-w-2xl" role="status">
+          Loading recording status…
+        </section>
+      </div>
+    );
+  }
+
+  if (!liveStatus && error) {
+    return (
+      <div className="page">
+        <PageHeader
+          title="Live Console"
+          subtitle="Recording status is unavailable."
+        />
+        <div className="notice error max-w-2xl" role="alert">
+          <p>{error}</p>
+          <button type="button" className="btn-secondary mt-2" onClick={reload}>
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!liveStatus) return null;
+
+  const canClip =
+    liveStatus.isRecording &&
+    clippingSeconds === null &&
+    liveStatus.bufferSeconds > 0;
+  const lastUpdated = new Date(liveStatus.observedAt).toLocaleTimeString();
 
   return (
     <div className="page">
       <PageHeader
         title="Live Console"
         subtitle={
-          liveStatus.elapsed > 0
-            ? `Recording: ${Math.round(liveStatus.elapsed)}s elapsed`
-            : "No active recording"
+          liveStatus.isRecording
+            ? `Recording · ${Math.round(liveStatus.elapsedSeconds)}s elapsed`
+            : `Recording ${liveStatus.state}`
         }
       />
 
-      {errorMsg && (
-        <div className="notice error max-w-2xl" role="alert">
-          {errorMsg}
+      {(error || isStale) && (
+        <div className="notice error max-w-2xl" role="status">
+          {error
+            ? `Status refresh failed: ${error}`
+            : `Last update was ${lastUpdated}.`}
+          <button type="button" className="btn-secondary ml-2" onClick={reload}>
+            Retry
+          </button>
         </div>
       )}
-
-      {actionMsg && !errorMsg && (
+      {actionError && (
+        <div className="notice error max-w-2xl" role="alert">
+          {actionError}
+        </div>
+      )}
+      {actionMessage && !actionError && (
         <div className="notice ok max-w-2xl" role="status">
-          {actionMsg}
+          {actionMessage}
         </div>
       )}
 
@@ -236,48 +282,46 @@ export default function LiveConsole({
           <div>
             <p className="muted small">Elapsed</p>
             <p className="text-3xl font-bold text-primary-400">
-              {liveStatus.elapsed > 0 ? Math.round(liveStatus.elapsed) : "0"}s
+              {Math.round(liveStatus.elapsedSeconds)}s
             </p>
           </div>
           <div>
-            <p className="muted small">Buffer</p>
+            <p className="muted small">Available buffer</p>
             <p className="text-3xl font-bold text-lime">
-              {liveStatus.buffer_sec > 0 ? `${liveStatus.buffer_sec}s` : "0s"}
+              {liveStatus.bufferSeconds}s
             </p>
           </div>
         </div>
 
         <div>
           <p className="muted tiny mb-2">Loudness</p>
-          <div className="flex items-end h-8 w-full gap-px rounded overflow-hidden bg-surface-2 p-1">
-            {liveStatus.level.map((level: number, i: number) => {
-              const pct = Math.max(8, Math.min(100, level + 50));
-              const isSpike = liveStatus.spikes?.includes(i);
-              return (
-                <div
-                  key={i}
-                  className={`flex-1 rounded-xs opacity-75 ${isSpike ? "bg-red-500" : "bg-primary-400"}`}
-                  style={{ height: `${pct}%` }}
-                />
-              );
-            })}
+          <div
+            className="flex items-end h-8 w-full gap-px rounded overflow-hidden bg-surface-2 p-1"
+            aria-label="Recent loudness"
+          >
+            {liveStatus.level.map((value, index) => (
+              <div
+                key={`${index}:${value}`}
+                className="flex-1 rounded-xs opacity-75 bg-primary-400"
+                style={{ height: `${Math.max(8, Math.min(100, value + 50))}%` }}
+              />
+            ))}
           </div>
         </div>
 
         <div>
           <p className="muted tiny mb-2">Chat activity</p>
-          <div className="flex items-end h-8 w-full gap-px rounded overflow-hidden bg-surface-2 p-1">
-            {liveStatus.chat.map((count: number, i: number) => {
-              const px = Math.max(2, Math.min(24, count));
-              const isSpike = liveStatus.spikes?.includes(i);
-              return (
-                <div
-                  key={i}
-                  className={`flex-1 rounded-xs opacity-75 ${isSpike ? "bg-red-500" : "bg-primary-400"}`}
-                  style={{ height: `${px}px` }}
-                />
-              );
-            })}
+          <div
+            className="flex items-end h-8 w-full gap-px rounded overflow-hidden bg-surface-2 p-1"
+            aria-label="Recent chat activity"
+          >
+            {liveStatus.chat.map((value, index) => (
+              <div
+                key={`${index}:${value}`}
+                className="flex-1 rounded-xs opacity-75 bg-primary-400"
+                style={{ height: `${Math.max(2, Math.min(24, value))}px` }}
+              />
+            ))}
           </div>
         </div>
 
@@ -290,47 +334,81 @@ export default function LiveConsole({
           </label>
           <select
             id="ai-frequency"
-            value={aiEvery}
-            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
-              setAiEvery(Number(e.target.value));
-            }}
+            value={liveStatus.analysisEveryMin}
+            onChange={(event) =>
+              void handleFrequencyChange(Number(event.target.value))
+            }
             className="input"
             style={{ maxWidth: "220px" }}
+            disabled={!liveStatus.isRecording || settingsSaving}
           >
-            <option value={30}>Every 30s</option>
-            <option value={60}>Every 60s</option>
-            <option value={90}>Every 90s</option>
-            <option value={120}>Every 2min</option>
-            <option value={180}>Every 3min</option>
-            <option value={300}>Every 5min</option>
+            {liveStatus.limits.analysisEveryMinOptions.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                Every {minutes < 60 ? `${minutes} min` : `${minutes / 60} hr`}
+              </option>
+            ))}
           </select>
         </div>
 
         <div className="row-between">
-          <button
-            type="button"
-            disabled={!canClip30}
-            onClick={() => void handleClipLast(30)}
-            className="btn-primary flex-1"
-          >
-            {clippingSec === 30 ? "Clipping 30s…" : "Clip last 30s"}
-          </button>
-          <button
-            type="button"
-            disabled={!canClip60}
-            onClick={() => void handleClipLast(60)}
-            className="btn-primary flex-1"
-          >
-            {clippingSec === 60 ? "Clipping 60s…" : "Clip last 60s"}
-          </button>
+          {[30, 60].map((seconds) => (
+            <button
+              key={seconds}
+              type="button"
+              disabled={
+                !canClip ||
+                seconds > liveStatus.limits.maxClipSeconds ||
+                seconds > liveStatus.bufferSeconds
+              }
+              onClick={() => void handleClipLast(seconds)}
+              className="btn-primary flex-1"
+            >
+              {clippingSeconds === seconds
+                ? `Requesting ${seconds}s…`
+                : `Clip last ${seconds}s`}
+            </button>
+          ))}
         </div>
 
         <div className="grid grid-cols-2 gap-4">
           <StatTile label="Checks" value={liveStatus.checks} />
           <StatTile label="Skipped" value={liveStatus.skipped} />
           <StatTile label="Tokens" value={liveStatus.tokens} />
-          <StatTile label="Pending Clips" value={liveStatus.pending_clips} />
+          <StatTile label="Pending clips" value={liveStatus.pendingClips} />
         </div>
+      </section>
+
+      <section className="max-w-2xl stack tight">
+        <h2 className="card-title" style={{ fontSize: "var(--text-md)" }}>
+          Manual clip requests
+        </h2>
+        {liveStatus.manualRequests.length === 0 ? (
+          <p className="muted tiny">No manual clip requests yet.</p>
+        ) : (
+          <ul className="stack tight">
+            {liveStatus.manualRequests.map((request) => (
+              <li
+                key={request.requestId}
+                className="row-between border-b border-line-soft py-2"
+              >
+                <span>
+                  Last {request.seconds}s · {request.state}
+                </span>
+                {request.clipId && (
+                  <Link
+                    className="text-primary-500 hover:underline"
+                    to={`/app/studio?job=${encodeURIComponent(jobId)}&clip=${encodeURIComponent(request.clipId)}`}
+                  >
+                    Edit clip
+                  </Link>
+                )}
+                {request.state === "failed" && request.error && (
+                  <span className="small text-danger">{request.error}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="max-w-2xl stack tight">
@@ -351,20 +429,24 @@ export default function LiveConsole({
                 </tr>
               </thead>
               <tbody>
-                {liveStatus.verdicts.slice(0, 5).map((v: VerdictEntry) => {
-                  const clipped = v.result.toLowerCase().includes("clipped");
-                  const scoreMatch = v.result.match(/score: (\d+)/i);
+                {liveStatus.verdicts.slice(0, 5).map((verdict) => {
+                  const clipped = verdict.result
+                    .toLowerCase()
+                    .includes("clipped");
+                  const scoreMatch = verdict.result.match(/score: (\d+)/i);
                   const score =
-                    v.score ?? (scoreMatch ? parseInt(scoreMatch[1]) : "N/A");
+                    verdict.score ??
+                    (scoreMatch ? Number(scoreMatch[1]) : "N/A");
                   const reason =
-                    v.reason ?? v.result.replace(/\(score: \d+\)/i, "").trim();
+                    verdict.reason ??
+                    verdict.result.replace(/\(score: \d+\)/i, "").trim();
                   return (
                     <tr
-                      key={v.t}
+                      key={verdict.t}
                       className="border-b border-line-soft last:border-b-0"
                     >
                       <td className="py-2 pr-2">
-                        {new Date(v.t * 1000).toLocaleTimeString()}
+                        {new Date(verdict.t * 1000).toLocaleTimeString()}
                       </td>
                       <td
                         className={`py-2 px-2 font-medium ${clipped ? "text-lime" : "text-red"}`}
@@ -373,13 +455,13 @@ export default function LiveConsole({
                       </td>
                       <td className="py-2 px-2">{reason}</td>
                       <td className="py-2 pl-2">
-                        {v.clip_id ? (
-                          <a
-                            href={`/app/studio?job=${encodeURIComponent(activeJid)}`}
+                        {verdict.clip_id ? (
+                          <Link
+                            to={`/app/studio?job=${encodeURIComponent(jobId)}&clip=${encodeURIComponent(verdict.clip_id)}`}
                             className="text-primary-500 hover:underline"
                           >
-                            View Clip
-                          </a>
+                            Edit clip
+                          </Link>
                         ) : (
                           "N/A"
                         )}

@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import time
 from typing import Any
+
 import sqlalchemy as sa
 from sqlalchemy import event  # instead of accessing sqlalchemy.event
+
 from . import config
 
 _SQLITE = config.DATABASE_URL.startswith("sqlite")
@@ -254,6 +256,15 @@ campaigns = sa.Table(
 )
 
 
+schema_versions = sa.Table(
+    "schema_versions",
+    meta,
+    sa.Column("version", sa.String(32), primary_key=True),
+    sa.Column("applied_at", sa.Float, nullable=False),
+    sa.Column("description", sa.String(200), server_default=""),
+)
+
+
 stage_runs = sa.Table(
     "stage_runs",
     meta,
@@ -267,8 +278,13 @@ stage_runs = sa.Table(
 )
 
 
+SCHEMA_VERSION = "1.0"
+
+
 def init() -> None:
     meta.create_all(engine)
+    # Apply schema migrations newer than the version this database already had.
+    _migrate_to(SCHEMA_VERSION)
     # Add columns that newer versions of ClipGrid introduce, to databases made by older ones.
     insp = sa.inspect(engine)
     if insp.has_table("users"):
@@ -292,6 +308,24 @@ def init() -> None:
                     "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_apple_sub ON users (apple_sub)"
                 )
             )
+
+
+def _migrate_to(version: str) -> None:
+    """Move a database's schema forward, one ClipGrid version at a time, into schema_versions."""
+    current = ""
+    try:
+        with engine.begin() as _c:
+            row = _c.execute(sa.text("SELECT version FROM schema_versions")).fetchone()
+            if row is not None:
+                current = str(row[0])
+    except Exception:  # noqa: BLE001 - a database without the table yet: start from zero
+        current = ""
+    if current == version:
+        return
+    with engine.begin() as _c:
+        _c.execute(
+            schema_versions.insert().values(version=version, applied_at=time.time())
+        )
 
 
 def now() -> float:

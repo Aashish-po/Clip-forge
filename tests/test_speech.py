@@ -27,7 +27,7 @@ os.environ.update(
     CLIPGRID_PUBLIC_URL="http://127.0.0.1:8090",
 )
 sys.path.insert(0, ".")
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
 from app import (
     brain,
@@ -39,7 +39,7 @@ from app import (
     live,
     server,
     transcribe,
-)  # noqa: E402
+)
 
 db.init()
 fails = []
@@ -50,7 +50,7 @@ c = TestClient(server.app, base_url=BASE, follow_redirects=False)
 
 def check(name, got, want=True):
     ok = want(got) if callable(want) else got == want
-    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f"   got {ascii(got)}"))
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f"   got {got!a}"))
     ok or fails.append(name)
 
 
@@ -301,7 +301,7 @@ check("...but not a made-up language", creators._clean({"lang": "<b>"}), {"lang"
 r = c.post("/api/creators", json={"name": "Arabic speaker"}, headers=ORIGIN)
 cid = r.json()["id"]
 c.put(f"/api/creators/{cid}", json={"lang": "ar"}, headers=ORIGIN)
-from app import auth, ctx  # noqa: E402
+from app import auth, ctx
 
 with ctx.as_user(auth.local_user().id):
     cr = creators.get(cid)
@@ -333,7 +333,7 @@ check(
     ("الكتاب", "clipthat"),
 )
 
-from app import roman  # noqa: E402
+from app import roman
 
 check(
     "Arabic without the AI is spelled in Roman letters the caption font can draw, hamza and commas too",
@@ -368,7 +368,7 @@ class Reply:
         return self.body
 
 
-import httpx  # noqa: E402
+import httpx
 
 real_post = httpx.post
 piece = [transcribe.np.zeros(16000, dtype="float32")]

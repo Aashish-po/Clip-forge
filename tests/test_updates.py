@@ -2,10 +2,10 @@
 so nothing leaves this machine), and only the owner is told."""
 
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
-import shutil
 
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-upd-")
 os.environ.update(
@@ -18,6 +18,7 @@ os.environ.update(
 )
 sys.path.insert(0, ".")
 from fastapi.testclient import TestClient
+
 from app import config, db, server, updates
 
 db.init()

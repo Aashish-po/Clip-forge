@@ -18,9 +18,9 @@ os.environ.update(
     CLIPGRID_PUBLIC_URL="http://127.0.0.1:8090",
 )
 sys.path.insert(0, ".")
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from app import ai, config, db, server  # noqa: E402
+from app import ai, config, db, server
 
 db.init()
 fails = []
@@ -149,7 +149,7 @@ check(
     [p["id"] for p in a["providers"]][:3],
     ["gemini", "openai", "anthropic"],
 )
-put = lambda body: c.put("/api/ai", json=body, headers=ORIGIN)  # noqa: E731
+put = lambda body: c.put("/api/ai", json=body, headers=ORIGIN)
 check(
     "a service needs its key",
     put({"provider": "gemini", "models": "model-a"}).status_code,
@@ -205,7 +205,9 @@ check(
 check(
     "every page now says the AI is ready",
     c.get("/api/status").json()["ai"],
-    lambda x: x["ready"] and x["provider"] == "Google Gemini" and x["model"] == "model-a",
+    lambda x: (
+        x["ready"] and x["provider"] == "Google Gemini" and x["model"] == "model-a"
+    ),
 )
 check(
     "it is kept in the data folder",
@@ -273,7 +275,7 @@ def fake_get(url, params=None, headers=None, timeout=None):
     return Reply(200, {"data": [{"id": "b-model"}, {"id": "a-model"}]})
 
 
-def fake_post(url, json=None, headers=None, timeout=None):  # noqa: A002
+def fake_post(url, json=None, headers=None, timeout=None):
     if (headers or {}).get("x-goog-api-key") != KEY:
         return Reply(
             403,
@@ -293,7 +295,7 @@ def fake_post(url, json=None, headers=None, timeout=None):  # noqa: A002
 
 
 ai.httpx.get, ai.httpx.post = fake_get, fake_post
-post = lambda path, body=None: c.post(path, json=body or {}, headers=ORIGIN)  # noqa: E731
+post = lambda path, body=None: c.post(path, json=body or {}, headers=ORIGIN)
 r = post("/api/ai/models", {"provider": "gemini", "key": KEY})
 check(
     "models are listed with a key typed but not saved yet",
@@ -328,10 +330,10 @@ check(
 )
 
 # ---- a clip downloaded on its own is saved under its title, not "clip01.mp4"
-from pathlib import Path  # noqa: E402
-from urllib.parse import unquote  # noqa: E402
+from pathlib import Path
+from urllib.parse import unquote
 
-from app import auth, ctx, jobs  # noqa: E402
+from app import auth, ctx, jobs
 
 with ctx.as_user(auth.local_user().id):
     job = jobs.create({"type": "file", "path": "", "name": "v.mp4"}, {}, enqueue=False)
@@ -379,7 +381,7 @@ check(
 )
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
-import shutil  # noqa: E402
+import shutil
 
 db.engine.dispose()
 shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)

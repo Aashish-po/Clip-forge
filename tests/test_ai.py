@@ -15,7 +15,7 @@ os.environ.update(
     CLIPGRID_AI_BASE_URL="",
 )
 sys.path.insert(0, ".")
-from app import ai, auth, brain, config, ctx, db, usage  # noqa: E402
+from app import ai, auth, brain, config, ctx, db, usage
 
 db.init()
 fails = []
@@ -49,7 +49,7 @@ CLIP = {
 seen = []
 
 
-def fake_post(url, json=None, headers=None, timeout=None, **_k):  # noqa: A002
+def fake_post(url, json=None, headers=None, timeout=None, **_k):
     seen.append((url, json, headers or {}))
     if url.endswith(":generateContent"):
         return Reply(
@@ -364,7 +364,7 @@ check(
 ai.httpx.get, ai.httpx.post = real_get, real_post_fn
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
-import shutil  # noqa: E402
+import shutil
 
 db.engine.dispose()
 shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)

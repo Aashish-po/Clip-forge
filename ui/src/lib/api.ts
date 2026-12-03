@@ -16,20 +16,52 @@ export interface SyncState {
   unread?: number
 }
 
+export class ApiError extends Error {
+  readonly status: number
+  readonly code?: string
+  readonly meta?: unknown
+
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    meta?: unknown,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.meta = meta
+  }
+}
+
 export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const headers = new Headers(options?.headers)
   if (!(options?.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
   const res = await fetch(path, {
+    ...options,
     headers,
     credentials: 'include',
-    ...options,
   })
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }))
-    throw new Error(err.detail || err.error || `HTTP ${res.status}`)
+    const body: unknown = await res.json().catch(() => undefined)
+    const record = body && typeof body === 'object'
+      ? body as Record<string, unknown>
+      : {}
+    const nested = record.detail && typeof record.detail === 'object'
+      ? record.detail as Record<string, unknown>
+      : {}
+    const message = [record.detail, nested.detail, record.error, nested.error]
+      .find((value): value is string => typeof value === 'string')
+      || res.statusText
+      || `HTTP ${res.status}`
+    const code = [record.code, nested.code]
+      .find((value): value is string => typeof value === 'string')
+    throw new ApiError(message, res.status, code, record.meta ?? nested.meta)
   }
+  if (res.status === 204) return undefined as T
   return res.json()
 }
 

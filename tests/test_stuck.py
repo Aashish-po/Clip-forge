@@ -13,6 +13,7 @@ os.environ["DATABASE_URL"] = ""
 os.environ["CLIPGRID_CLIP_MINUTES"] = "0.03"
 sys.path.insert(0, ".")
 from concurrent.futures import ThreadPoolExecutor
+
 from app import brain, jobs, render, roman
 
 fails = []

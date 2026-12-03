@@ -18,7 +18,6 @@ from typing import Any
 
 from . import config, ctx
 
-
 FONTS: dict[str, str] = {
     "Poppins ExtraBold": "Poppins-ExtraBold.ttf",
     "Poppins": "Poppins-ExtraBold.ttf",
@@ -44,7 +43,7 @@ def _num(v: Any, lo: int, hi: int, d: int) -> int:
     if isinstance(v, bool):
         return d
     try:
-        n = int(round(float(v)))
+        n = round(float(v))
     except (TypeError, ValueError, OverflowError):
         return d
     return max(lo, min(hi, n))

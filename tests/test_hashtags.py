@@ -8,7 +8,8 @@ import tempfile
 os.environ["CLIPGRID_DATA"] = tempfile.mkdtemp(prefix="pc-tags-")
 os.environ["DATABASE_URL"] = ""
 sys.path.insert(0, ".")
-from app import db, hashtags as h, posting  # noqa: E402
+from app import db, posting
+from app import hashtags as h
 
 db.init()
 fails = []
@@ -131,7 +132,7 @@ check(
 )
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
-import shutil  # noqa: E402
+import shutil
 
 db.engine.dispose()
 shutil.rmtree(os.environ["CLIPGRID_DATA"], ignore_errors=True)

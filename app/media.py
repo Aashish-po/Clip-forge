@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import logging
 import re
 import subprocess
 import time
@@ -19,6 +20,8 @@ import soundfile as sf
 
 from . import config
 
+logger = logging.getLogger(__name__)
+
 NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Pause YouTube downloads temporarily if the server hits bot verification ("sign in to confirm").
@@ -30,7 +33,7 @@ YT_BLOCKED = (
     "YouTube links will be tried again in a few minutes."
 )
 _BOT_CHECK = re.compile(
-    r"not a bot|confirm you.?re not|sign in to confirm(?! your age)", re.I
+    r"not a bot|confirm you.?re not|sign in to confirm(?! your age)", re.IGNORECASE
 )
 
 
@@ -74,7 +77,7 @@ def _youtube_guard(url: str) -> Generator[None, None, None]:
         yield
     except YouTubeBlocked:
         raise
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         if note_refusal(url, e):
             raise YouTubeBlocked(YT_BLOCKED) from None
         raise
@@ -104,6 +107,7 @@ def run(
             str_cmd,
             cwd=cwd,
             capture_output=True,
+            check=False,
             text=True,
             encoding="utf-8",
             errors="replace",
@@ -367,8 +371,8 @@ def preview(url: str) -> dict[str, Any]:
                 thumb_data["thumb"] = (
                     f"data:{ctype};base64," + base64.b64encode(raw).decode()
                 )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignored exception at app/media.py:371: %s", exc)
     if len(_PREVIEWS) > 300:
         _PREVIEWS.pop(next(iter(_PREVIEWS)))
     _PREVIEWS[clean_url] = thumb_data
