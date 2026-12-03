@@ -12,3 +12,4 @@ yt-dlp==2026.11.23
 pillow==11.3.0
 websockets==13.1
 pydantic==2.14.3
+pyjwt==2.15.1

@@ -38,6 +38,7 @@ class CreatorUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     channel: str | None = None
     platform: str | None = None
+    channels: dict[str, str] | None = None
     autopost: bool | None = None
     autonomy: int | None = Field(default=None, ge=0, le=3)
     post_gap_min: int | None = Field(default=None, ge=5)
