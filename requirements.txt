@@ -7,7 +7,7 @@ python-multipart==0.0.32
 sherpa-onnx==2.0.1
 soundfile==0.14.0
 SQLAlchemy==2.1.9
-uvicorn==0.54.0
+uvicorn==0.55.0
 yt-dlp==2026.11.23
 pillow==11.3.0
 websockets==13.1
