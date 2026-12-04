@@ -74,6 +74,7 @@ def create(port: int, folder: str = "") -> list[str]:
         }
         r = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS],
+            check=False,
             env=env,
             capture_output=True,
             text=True,

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import collections
 import contextvars
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -74,12 +75,14 @@ def bind(fn: Callable[..., Any]) -> Callable[..., Any]:
 # The page sends back the number it last saw; if it is the same, the server answers "nothing new" without
 # touching the disk or building anything. With many people online this is what keeps the page checks cheap.
 _ver: dict[str, int] = collections.defaultdict(int)
+_ver_lock = threading.Lock()
 
 
 def bump(u: str | None = None) -> None:
     u = u or _uid.get()
     if u:
-        _ver[u] += 1
+        with _ver_lock:
+            _ver[u] += 1
 
 
 def version(u: str | None = None) -> int:

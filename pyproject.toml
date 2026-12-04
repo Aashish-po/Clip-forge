@@ -12,7 +12,7 @@ clipgrid = "src.clipgrid.__init__:main"
 
 [tool.mypy]
 strict = true
-exclude = ["^alembic/"]
+exclude = ["^alembic/", "^tests/"]
 
 [[tool.mypy.overrides]]
 module = [

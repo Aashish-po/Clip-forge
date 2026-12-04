@@ -50,6 +50,7 @@ def motion_map(path: str | Path, bucket: float = 2.0) -> list[tuple[float, float
                 "null",
                 "-",
             ],
+            check=False,
             capture_output=True,
             text=True,
             timeout=900,

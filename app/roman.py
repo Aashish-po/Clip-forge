@@ -743,7 +743,7 @@ def _urdu_word(w: str) -> str:
             continue
         if ch in "وؤ":
             if first or not prev_cons:
-                out.append("w" if nxt not in "اآ" else "w")
+                out.append("w")
                 prev_cons = True
             else:
                 out.append("o")

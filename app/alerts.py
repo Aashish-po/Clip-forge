@@ -19,8 +19,17 @@ def configured() -> bool:
     return bool(
         s.get("discord_webhook")
         or (s.get("telegram_token") and s.get("telegram_chat"))
-        or (s.get("whatsapp_token") and s.get("whatsapp_phone_id") and s.get("whatsapp_number"))
-        or (s.get("sms_sid") and s.get("sms_token") and s.get("sms_from") and s.get("sms_number"))
+        or (
+            s.get("whatsapp_token")
+            and s.get("whatsapp_phone_id")
+            and s.get("whatsapp_number")
+        )
+        or (
+            s.get("sms_sid")
+            and s.get("sms_token")
+            and s.get("sms_from")
+            and s.get("sms_number")
+        )
     )
 
 
@@ -112,7 +121,16 @@ def notify(text: str, kind: str = "live", link: str = "") -> None:
         ).start()
 
 
+_digest_failures = 0
+
+
+def digest_failures() -> int:
+    """Return the count of digest-loop failures for metrics/UI observation."""
+    return _digest_failures
+
+
 def digest_loop(make_summary: Callable[[], str]) -> None:
+    global _digest_failures
     while True:
         time.sleep(60)
         for uid in auth.user_ids():
@@ -128,7 +146,8 @@ def digest_loop(make_summary: Callable[[], str]) -> None:
                         accounts.save_settings({"last_digest": today})
                         send(make_summary())
             except Exception as exc:  # noqa: BLE001
-                logger.debug("Ignored exception at app/alerts.py:117: %s", exc)
+                logger.warning("Digest loop failure for uid=%s: %s", uid, exc)
+                _digest_failures += 1
 
 
 def keep_awake_loop(is_busy: Callable[[], Any]) -> None:

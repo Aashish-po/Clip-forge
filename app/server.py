@@ -250,8 +250,11 @@ def isHttpUrl(value: str) -> bool:
 
 
 def _safe_video_name_and_ext(raw_name: str | None) -> tuple[str, str]:
-    bounded = Path((raw_name or "video.mp4")[:256]).name[:120]
-    cleaned = re.sub(r"[^\w.\- ]", "_", bounded).strip() or "video.mp4"
+    # Force basename to prevent path traversal, then validate with strict regex
+    bounded = os.path.basename(raw_name or "video.mp4")[:120]
+    if not re.match(r"^[\w.\-]{1,120}$", bounded):
+        raise HTTPException(400, "Invalid filename.")
+    cleaned = bounded
     ext = VIDEO_EXT_MAP.get(Path(cleaned).suffix.lower())
     if not ext:
         raise HTTPException(400, "Upload a video file (mp4, mov, mkv or webm).")
@@ -2314,7 +2317,8 @@ def create_from_file(
         opts = {}
     updir = (config.TMP_DIR / "uploads").resolve()
     updir.mkdir(parents=True, exist_ok=True)
-    tmp = (updir / f"{os.urandom(8).hex()}{ext}").resolve()
+    name_safe = os.path.basename(name)  # prevent path traversal in filename
+    tmp = (updir / f"{os.urandom(8).hex()}{name_safe}").resolve()
     if not tmp.is_relative_to(updir):
         raise HTTPException(400, "Invalid upload path.")
     limit, size = config.MAX_UPLOAD_MB * 1024 * 1024, 0
@@ -3001,6 +3005,8 @@ def test_ai(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any
 
 @fastapi_app.get("/media/{job_id}/{filename}")
 def serve_media(job_id: str, filename: str, download: str = "") -> FileResponse:
+    # Guard against path traversal in the filename parameter
+    filename = os.path.basename(filename)
     if not _SAFE_FILENAME_RE.fullmatch(filename) or filename in (".", ".."):
         raise HTTPException(400, "Invalid filename")
     job = _job_or_404(job_id)
