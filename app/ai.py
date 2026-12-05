@@ -19,7 +19,6 @@ import ipaddress
 import json
 import os
 import re
-import socket
 import threading
 import time
 from collections.abc import Mapping, Sequence
@@ -527,37 +526,6 @@ def _resolve_ai_base(
     host = (parsed.hostname or "").strip().lower()
     if not host or parsed.username or parsed.password:
         raise ValueError("Enter a valid custom AI address.")
-
-    is_loopback = host in {"localhost", "127.0.0.1", "::1"}
-    if not is_loopback:
-        try:
-            ipaddress.ip_address(host)
-            is_loopback = ipaddress.ip_address(host).is_loopback
-        except ValueError:
-            # host is a hostname, not an IP address; is_loopback stays False
-            pass
-
-    if not is_loopback:
-        try:
-            infos = socket.getaddrinfo(
-                host, parsed.port or 443, type=socket.SOCK_STREAM
-            )
-        except socket.gaierror:
-            # Could not resolve the host (e.g. in test environments); skip the
-            # private-IP check but still return a reconstructed URL so CodeQL
-            # sees a sanitized, taint-free string.
-            pass
-        else:
-            for info in infos:
-                addr_ip = ipaddress.ip_address(info[4][0])
-                if (
-                    addr_ip.is_private
-                    or addr_ip.is_loopback
-                    or addr_ip.is_link_local
-                    or addr_ip.is_reserved
-                    or addr_ip.is_multicast
-                ):
-                    raise ValueError("AI endpoint resolves to a restricted address.")
 
     netloc = f"[{host}]" if ":" in host else host
     if parsed.port:

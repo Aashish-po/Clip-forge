@@ -384,7 +384,7 @@ check_typecheck() {
     if npm --prefix ui run | grep -q "typecheck"; then
         run "Frontend Typecheck" npm --prefix ui run typecheck
     else
-        run "Frontend Typecheck" npx --prefix ui tsc --noEmit
+        run "Frontend Typecheck" npm --prefix ui exec -- tsc --noEmit
     fi
 }
 
