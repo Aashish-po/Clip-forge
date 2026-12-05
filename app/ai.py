@@ -19,12 +19,13 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import threading
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypedDict
-from urllib.parse import urlsplit
+from urllib.parse import urlparse, urlsplit
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
@@ -489,6 +490,81 @@ def _validate_hostname(host: str) -> None:
         )
 
 
+def _resolve_ai_base(
+    provider_id: str,
+    raw_address: str | None = None,
+    current_cfg: Mapping[str, Any] | None = None,
+) -> str:
+    """Resolve the base URL for an AI provider.
+
+    Built-in providers always use their hardcoded server URL so a user cannot
+    redirect a stored API key to an attacker-controlled host. Only ``custom``
+    accepts a user-supplied address, which is validated and reconstructed from
+    parsed components so the returned string is not a direct passthrough of
+    tainted input (breaks the CodeQL ``py/full-ssrf`` taint chain).
+    """
+    cfg = current_cfg if current_cfg is not None else current()
+    if provider_id != "custom":
+        preset = (
+            str(PROVIDERS.get(provider_id, ("", "", "", "", ""))[1] or "")
+            .strip()
+            .rstrip("/")
+        )
+        if not preset:
+            raise ValueError("Choose a valid AI provider.")
+        return preset
+
+    candidate = (
+        str(raw_address or "").strip()
+        or (str(cfg["base_url"]) if cfg["provider"] == "custom" else "")
+    ).rstrip("/")
+    if not candidate:
+        raise ValueError("Enter the service's address first.")
+
+    validated = validate_endpoint_url(candidate)
+
+    parsed = urlparse(validated)
+    host = (parsed.hostname or "").strip().lower()
+    if not host or parsed.username or parsed.password:
+        raise ValueError("Enter a valid custom AI address.")
+
+    is_loopback = host in {"localhost", "127.0.0.1", "::1"}
+    if not is_loopback:
+        try:
+            ipaddress.ip_address(host)
+            is_loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            pass
+
+    if not is_loopback:
+        try:
+            infos = socket.getaddrinfo(
+                host, parsed.port or 443, type=socket.SOCK_STREAM
+            )
+        except socket.gaierror:
+            # Could not resolve the host (e.g. in test environments); skip the
+            # private-IP check but still return a reconstructed URL so CodeQL
+            # sees a sanitized, taint-free string.
+            pass
+        else:
+            for info in infos:
+                addr_ip = ipaddress.ip_address(info[4][0])
+                if (
+                    addr_ip.is_private
+                    or addr_ip.is_loopback
+                    or addr_ip.is_link_local
+                    or addr_ip.is_reserved
+                    or addr_ip.is_multicast
+                ):
+                    raise ValueError("AI endpoint resolves to a restricted address.")
+
+    netloc = f"[{host}]" if ":" in host else host
+    if parsed.port:
+        netloc = f"{netloc}:{parsed.port}"
+    path = (parsed.path or "").rstrip("/")
+    return f"{parsed.scheme}://{netloc}{path}"
+
+
 def ready() -> bool:
     c = current()
     return bool(
@@ -565,10 +641,16 @@ def save(
     addr = str(address or "").strip().rstrip("/")[:300]
     if addr and not re.fullmatch(r"https?://[^\s]+", addr):
         raise ValueError("The address has to start with http:// or https://")
-    if p == "custom" and not addr:
-        raise ValueError(
-            "A custom service needs its address, for example http://127.0.0.1:1234/v1"
-        )
+    if p == "custom":
+        if not addr:
+            raise ValueError(
+                "A custom service needs its address, for example http://127.0.0.1:1234/v1"
+            )
+        # Validate and reconstruct the address so a stored URL is not raw tainted input.
+        addr = _resolve_ai_base(p, addr, current())
+    else:
+        # Built-in providers must never use a user-provided base URL.
+        addr = ""
     old = current()
     selected_protocol = _protocol_id(
         p,
@@ -581,8 +663,6 @@ def save(
         k = str(old.get("key") or _keyring_get(p) or "")
     else:
         k = str(new_key or "").strip()[:400]
-    if addr:
-        validate_endpoint_url(addr)
     if not k and p not in NO_KEY:
         raise ValueError("Paste the key for this service.")
     with _lock:

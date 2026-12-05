@@ -63,6 +63,7 @@ from . import (
     transcribe,
     usage,
 )
+from . import tools as _tools
 
 
 def _apply_launch_arguments() -> None:
@@ -89,7 +90,6 @@ from . import (
     launch,
     load,
 )
-from . import tools as _tools
 
 logger = logging.getLogger(__name__)
 
