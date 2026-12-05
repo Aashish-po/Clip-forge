@@ -28,14 +28,12 @@ if [[ -t 1 ]] && [[ -z "${NO_COLOR:-}" ]]; then
     C_RED=$'\033[31m'
     C_GREEN=$'\033[32m'
     C_YELLOW=$'\033[33m'
-    C_BLUE=$'\033[34m'
     C_BOLD=$'\033[1m'
 else
     C_RESET=""
     C_RED=""
     C_GREEN=""
     C_YELLOW=""
-    C_BLUE=""
     C_BOLD=""
 fi
 
@@ -369,7 +367,7 @@ check_pip_audit() {
 
 check_backend() {
     if [[ -f tests/run.py ]]; then
-        run "Backend Tests" "$PYTHON_BIN" tests/run.py
+        CLIPGRID_TEST_JOBS="$JOBS" run "Backend Tests" "$PYTHON_BIN" tests/run.py
     else
         warn "Backend Tests (tests/run.py not found)"
     fi
@@ -383,8 +381,10 @@ check_typecheck() {
     [[ -d ui ]] || return 0
     if npm --prefix ui run | grep -q "typecheck"; then
         run "Frontend Typecheck" npm --prefix ui run typecheck
+    elif [[ -f ui/tsconfig.app.json ]]; then
+        run "Frontend Typecheck" npm --prefix ui exec -- tsc -b --noEmit
     else
-        run "Frontend Typecheck" npm --prefix ui exec -- tsc --noEmit
+        run "Frontend Typecheck" npm --prefix ui exec -- tsc -p tsconfig.json --noEmit
     fi
 }
 
