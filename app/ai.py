@@ -14,6 +14,7 @@ One picture can also be shown (`see`), which is how the webcam is looked for on 
 cannot look at pictures answers with something else, and that is simply taken as "it did not look"."""
 
 import base64
+import hashlib
 import ipaddress
 import json
 import os
@@ -26,8 +27,163 @@ from typing import Any, TypedDict
 from urllib.parse import urlsplit
 
 import httpx
+from cryptography.fernet import Fernet, InvalidToken
 
 from . import config
+
+# AI provider keys live in the OS credential manager instead of ai.json so they
+# are never written in clear text to disk. On headless Linux (CI, Docker,
+# minimal installs) where no SecretService/KWallet daemon is running, fall
+# back to a Fernet-encrypted file alongside ai.json with 0o600 permissions.
+try:
+    import keyring
+    from keyring.errors import KeyringError
+except ImportError:  # pragma: no cover - keyring missing on some installs
+    keyring = None  # type: ignore[assignment]
+    KeyringError = Exception  # type: ignore[misc,assignment]
+
+_KEYRING_SERVICE = "clipgrid"
+
+
+def _keyring_name(provider_id: str) -> str:
+    return f"ai:{str(provider_id).strip().lower()}"
+
+
+def _fallback_cipher() -> Fernet:
+    """Symmetric cipher for the fallback secret store. Prefers CLIPGRID_SECRET_KEY or
+    config.SECRET_KEY; falls back to an auto-generated 0o600 key file beside ai.json."""
+    secret = os.environ.get("CLIPGRID_SECRET_KEY") or getattr(config, "SECRET_KEY", "")
+    if secret:
+        digest = hashlib.sha256(secret.encode("utf-8")).digest()
+        return Fernet(base64.urlsafe_b64encode(digest))
+    key_file = _file().parent / ".ai.key"
+    try:
+        if key_file.exists():
+            raw = key_file.read_bytes().strip()
+        else:
+            raw = Fernet.generate_key()
+            key_file.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(raw)
+    except OSError:
+        raw = Fernet.generate_key()
+    return Fernet(raw)
+
+
+def _fallback_file() -> Path:
+    return _file().parent / "ai.secrets.enc"
+
+
+def _fallback_set(provider_id: str, key: str) -> None:
+    target = _fallback_file()
+    store: dict[str, str] = {}
+    if target.exists():
+        try:
+            raw = _fallback_cipher().decrypt(target.read_bytes())
+            loaded = json.loads(raw.decode("utf-8"))
+            if isinstance(loaded, dict):
+                store = {str(k): str(v) for k, v in loaded.items()}
+        except (InvalidToken, OSError, ValueError):
+            store = {}
+    name = _keyring_name(provider_id)
+    if key:
+        store[name] = key
+    else:
+        store.pop(name, None)
+    encrypted = _fallback_cipher().encrypt(json.dumps(store).encode("utf-8"))
+    tmp = target.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(encrypted)
+    tmp.replace(target)
+
+
+def _fallback_get(provider_id: str) -> str:
+    target = _fallback_file()
+    if not target.exists():
+        return ""
+    try:
+        raw = _fallback_cipher().decrypt(target.read_bytes())
+        loaded = json.loads(raw.decode("utf-8"))
+        if isinstance(loaded, dict):
+            return str(loaded.get(_keyring_name(provider_id)) or "")
+    except (InvalidToken, OSError, ValueError):
+        pass
+    return ""
+
+
+def _keyring_set(provider_id: str, key: str) -> None:
+    if not key:
+        return
+    if keyring is not None:
+        try:
+            keyring.set_password(_KEYRING_SERVICE, _keyring_name(provider_id), key)
+            return
+        except (KeyringError, RuntimeError):
+            pass
+    _fallback_set(provider_id, key)
+
+
+def _keyring_get(provider_id: str) -> str:
+    if keyring is not None:
+        try:
+            val = keyring.get_password(_KEYRING_SERVICE, _keyring_name(provider_id))
+            if val:
+                return str(val)
+        except (KeyringError, RuntimeError):
+            pass
+    return _fallback_get(provider_id)
+
+
+def _keyring_delete(provider_id: str) -> None:
+    if keyring is not None:
+        try:
+            keyring.delete_password(_KEYRING_SERVICE, _keyring_name(provider_id))
+        except (KeyringError, RuntimeError):
+            pass
+    _fallback_set(provider_id, "")
+
+
+def _cipher() -> Fernet:
+    """Symmetric cipher for API keys at rest. Prefers an app/server secret; falls back to an auto-generated
+    0600 key file alongside ai.json in local mode."""
+    secret = os.environ.get("CLIPGRID_SECRET_KEY") or getattr(config, "SECRET_KEY", "")
+    if secret:
+        digest = hashlib.sha256(secret.encode("utf-8")).digest()
+        return Fernet(base64.urlsafe_b64encode(digest))
+
+    key_path = _file().parent / ".secret.key"
+    try:
+        if key_path.exists():
+            raw_key = key_path.read_bytes().strip()
+        else:
+            raw_key = Fernet.generate_key()
+            key_path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as kf:
+                kf.write(raw_key)
+    except OSError:
+        raw_key = Fernet.generate_key()
+    return Fernet(raw_key)
+
+
+def _encrypt_secret(plaintext: str) -> str:
+    if not plaintext:
+        return ""
+    return "enc:" + _cipher().encrypt(plaintext.encode("utf-8")).decode("ascii")
+
+
+def _decrypt_secret(stored: str) -> str:
+    if not stored:
+        return ""
+    if not stored.startswith("enc:"):
+        return stored
+    try:
+        return _cipher().decrypt(stored[4:].encode("ascii")).decode("utf-8")
+    except InvalidToken:
+        return ""
+
 
 # name -> (label shown on the pages, address, how it is spoken to, where to get a key, an example model id)
 PROVIDERS: dict[str, tuple[str, str, str, str, str]] = {
@@ -178,12 +334,41 @@ def _from_dashboard() -> dict[str, Any]:
         at: int | None = f.stat().st_mtime_ns
     except OSError:
         at = 0
+
     if _saved["at"] != at:
         try:
-            data = json.loads(f.read_text(encoding="utf-8")) if at else {}
+            raw = json.loads(f.read_text(encoding="utf-8")) if at else {}
         except (OSError, ValueError):
-            data = {}
-        _saved.update(at=at, data=data if isinstance(data, dict) else {})
+            raw = {}
+        data: dict[str, Any] = raw if isinstance(raw, dict) else {}
+
+        # Migrate any legacy plaintext/encrypted key out of ai.json into the OS
+        # keychain (or its encrypted fallback), then rewrite the file without it
+        # so a clear-text secret never stays on disk.
+        legacy_key = data.pop("key", None)
+        if legacy_key is not None:
+            provider = ALIASES.get(
+                str(data.get("provider") or "").strip().lower(),
+                str(data.get("provider") or "").strip().lower(),
+            )
+            if provider in PROVIDERS and isinstance(legacy_key, str) and legacy_key:
+                decrypted = _decrypt_secret(legacy_key)
+                if decrypted:
+                    _keyring_set(provider, decrypted)
+            try:
+                tmp = f.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data), encoding="utf-8")
+                try:
+                    os.chmod(tmp, 0o600)
+                except OSError:
+                    pass
+                tmp.replace(f)
+                at = f.stat().st_mtime_ns
+            except OSError:
+                pass
+
+        _saved.update(at=at, data=data)
+
     raw_data = _saved.get("data")
     return raw_data if isinstance(raw_data, dict) else {}
 
@@ -195,6 +380,12 @@ def current() -> dict[str, Any]:
     raw_models = d.get("models") if d.get("provider") else config.AI_MODELS
     models_list = [str(m) for m in raw_models] if isinstance(raw_models, list) else []
     raw_protocol = d.get("protocol") if d.get("provider") else config.AI_PROTOCOL
+    if d.get("provider"):
+        # Keys saved by this version live in the OS keychain (or its encrypted
+        # fallback); _from_dashboard() has already migrated any legacy key there.
+        key = _keyring_get(ALIASES.get(p, p))
+    else:
+        key = str(config.ai_key() or "")
     return {
         "provider": ALIASES.get(p, p),
         "protocol": _protocol_id(
@@ -206,9 +397,7 @@ def current() -> dict[str, Any]:
             if d.get("provider")
             else str(config.AI_BASE_URL or "")
         ).rstrip("/"),
-        "key": str(d["key"])
-        if d.get("provider") and "key" in d
-        else str(config.ai_key() or ""),
+        "key": key,
     }
 
 
@@ -241,11 +430,12 @@ def base_url() -> str:
 
 
 def validate_endpoint_url(address: str) -> str:
-    """Require TLS for remote AI endpoints; permit plain HTTP only on loopback."""
+    """Require TLS for remote AI endpoints; permit plain HTTP only on loopback.
+    Blocks private/internal IP ranges to prevent SSRF."""
     try:
         parsed = urlsplit(address.strip())
         host = parsed.hostname
-        parsed.port
+        _ = parsed.port
     except ValueError as e:
         raise ValueError("Enter a valid AI endpoint URL.") from e
     if (
@@ -256,6 +446,8 @@ def validate_endpoint_url(address: str) -> str:
     ):
         raise ValueError("Enter a valid AI endpoint URL without embedded credentials.")
     if parsed.scheme == "https":
+        # Still validate hostname for HTTPS to prevent DNS rebinding to internal IPs
+        _validate_hostname(host)
         return address
     normalized_host = host.lower().rstrip(".")
     try:
@@ -266,7 +458,23 @@ def validate_endpoint_url(address: str) -> str:
         raise ValueError(
             "Use HTTPS for remote AI endpoints. HTTP is allowed only for localhost or a loopback IP."
         )
+    _validate_hostname(normalized_host)
     return address
+
+
+def _validate_hostname(host: str) -> None:
+    """Block private/internal IP ranges to prevent SSRF."""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        # Not an IP address (e.g., "localhost" or a domain name) - allow
+        return
+    if not ip.is_loopback and (
+        ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast
+    ):
+        raise ValueError(
+            "AI endpoint must not point to loopback, private, link-local, reserved, or multicast addresses."
+        )
 
 
 def ready() -> bool:
@@ -356,11 +564,11 @@ def save(
         if protocol_id is not None
         else (str(old["protocol"]) if old["provider"] == p else config.AI_PROTOCOL),
     )
-    k = (
-        str(old.get("key") or "")
-        if new_key is None and old["provider"] == p
-        else str(new_key or "").strip()[:400]
-    )
+    # Prefer explicit new_key, then dashboard JSON, then OS keychain, then env config.
+    if new_key is None and old["provider"] == p:
+        k = str(old.get("key") or _keyring_get(p) or "")
+    else:
+        k = str(new_key or "").strip()[:400]
     if addr:
         validate_endpoint_url(addr)
     if not k and p not in NO_KEY:
@@ -375,17 +583,21 @@ def save(
                     "protocol": selected_protocol,
                     "models": ms,
                     "base_url": addr,
-                    "key": k,
                 }
             ),
             encoding="utf-8",
         )
         try:
-            os.chmod(tmp, 0o600)  # the key is only for whoever runs the server
+            os.chmod(tmp, 0o600)
         except OSError:
             pass
         tmp.replace(f)
         _saved["at"] = None
+    # Persist key in OS keychain (never in ai.json)
+    if k and p not in NO_KEY:
+        _keyring_set(p, k)
+    elif new_key == "" and p not in NO_KEY:
+        _keyring_delete(p)
     return public()
 
 

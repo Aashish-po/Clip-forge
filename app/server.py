@@ -2175,25 +2175,26 @@ def create_from_link(body: dict[str, Any] = Body(...)) -> Any:
     url = str(body.get("url", "")).strip()[:500]
     if not media.site_allowed(url):
         raise HTTPException(400, "Paste a full link.")
-    try:
-        media.check_youtube(url)
-    except media.YouTubeBlocked as e:
-        raise HTTPException(503, str(e)) from e
     creator = str(body.get("creator") or "") or None
     if creator and not creators.get(creator):
         raise HTTPException(404, "No such creator")
     try:
-        with _create_lock:
-            _job_slots()
-            job = jobs.create(
-                {"type": "url", "url": url, "name": url},
-                body.get("options") or {},
-                creator=creator,
-            )
+        opts = jobs.clean_options(body.get("options") or {})
     except (ValueError, TypeError) as e:
         raise HTTPException(
             400, str(e) if isinstance(e, ValueError) else "Those options aren't valid."
         ) from e
+    try:
+        media.check_youtube(url)
+    except media.YouTubeBlocked as e:
+        raise HTTPException(503, str(e)) from e
+    with _create_lock:
+        _job_slots()
+        job = jobs.create(
+            {"type": "url", "url": url, "name": url},
+            opts,
+            creator=creator,
+        )
     seen = media._PREVIEWS.get(url)
     if seen:
         job.update(
@@ -2306,15 +2307,17 @@ def create_from_file(
 ) -> Any:
     _need_verified()
     _quota()
-    _job_slots()
     name, ext = _safe_video_name_and_ext(file.filename)
     if creator and not creators.get(creator):
         raise HTTPException(404, "No such creator")
     try:
-        opts = json.loads(options)
-        opts = opts if isinstance(opts, dict) else {}
-    except ValueError:
-        opts = {}
+        raw_opts = json.loads(options) if options else {}
+        if not isinstance(raw_opts, dict):
+            raise TypeError("Options must be an object.")
+        opts = jobs.clean_options(raw_opts)
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, "Those options aren't valid.") from e
+    _job_slots()
     updir = (config.TMP_DIR / "uploads").resolve()
     updir.mkdir(parents=True, exist_ok=True)
     name_safe = os.path.basename(name)  # prevent path traversal in filename

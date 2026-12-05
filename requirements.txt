@@ -1,5 +1,6 @@
 fastapi==0.162.5
 httpx==0.28.1
+keyring==25.7.0
 numpy==2.2.6
 psycopg==3.3.9
 psycopg-binary==3.3.9
@@ -13,3 +14,4 @@ pillow==11.3.0
 websockets==13.1
 pydantic==2.14.3
 pyjwt==2.15.1
+cryptography==44.0.2

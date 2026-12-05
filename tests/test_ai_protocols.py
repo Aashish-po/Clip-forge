@@ -31,15 +31,17 @@ class AIProtocolTests(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as directory:
                 target = Path(directory) / "ai.json"
-                with patch.object(ai, "_file", return_value=target):
-                    with self.assertRaisesRegex(ValueError, "Use HTTPS"):
-                        ai.save(
-                            "custom",
-                            ["sample-model"],
-                            "http://api.example.test/v1",
-                            "test-key",
-                            protocol_id="openai_responses",
-                        )
+                with (
+                    patch.object(ai, "_file", return_value=target),
+                    self.assertRaisesRegex(ValueError, "Use HTTPS"),
+                ):
+                    ai.save(
+                        "custom",
+                        ["sample-model"],
+                        "http://api.example.test/v1",
+                        "test-key",
+                        protocol_id="openai_responses",
+                    )
                 self.assertFalse(target.exists())
         finally:
             ai._saved.clear()
@@ -60,20 +62,22 @@ class AIProtocolTests(unittest.TestCase):
             patch.object(ai, "key", return_value="test-key"),
             patch.object(ai, "protocol", return_value="openai_responses"),
             patch.object(httpx, "post") as post,
+            self.assertRaisesRegex(ai.AIError, "Use HTTPS"),
         ):
-            with self.assertRaisesRegex(ai.AIError, "Use HTTPS"):
-                ai.call("sample-model", "test", {"type": "OBJECT"})
+            ai.call("sample-model", "test", {"type": "OBJECT"})
         post.assert_not_called()
 
     def test_remote_http_model_discovery_is_rejected_before_request(self) -> None:
-        with patch.object(httpx, "get") as get:
-            with self.assertRaisesRegex(ValueError, "Use HTTPS"):
-                ai.list_models(
-                    "custom",
-                    address="http://api.example.test/v1",
-                    with_key="test-key",
-                    protocol_id="openai_responses",
-                )
+        with (
+            patch.object(httpx, "get") as get,
+            self.assertRaisesRegex(ValueError, "Use HTTPS"),
+        ):
+            ai.list_models(
+                "custom",
+                address="http://api.example.test/v1",
+                with_key="test-key",
+                protocol_id="openai_responses",
+            )
         get.assert_not_called()
 
     def test_responses_protocol_posts_to_responses_and_parses_output(self) -> None:
