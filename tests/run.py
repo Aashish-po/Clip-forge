@@ -317,6 +317,14 @@ def main() -> int:
                         print("  Test script passed")
                     if r.returncode != 0 or any(x.startswith("FAIL") for x in lines):
                         failed.append(name)
+                        if server.poll() is not None:
+                            print(f"  [server exited with code {server.returncode}]")
+                            print(
+                                log.read_text(encoding="utf-8", errors="replace")[
+                                    -3000:
+                                ]
+                            )
+                            break
             finally:
                 stop_server(server)
     finally:
