@@ -2906,10 +2906,20 @@ def get_ai(request: Request) -> dict[str, Any]:
         "ready": ai.ready(),
         "has_key": bool(key_str),
         "provider": current.get("provider", ""),
+        "protocol": current.get("protocol", ""),
         "model": current.get("models", [""])[0] if current.get("models") else "",
         "models": current.get("models", []),
         "base_url": current.get("base_url", ""),
         "key_hint": key_hint,
+        "protocols": [
+            {
+                "id": protocol_id,
+                "label": values[0],
+                "base_url_example": values[1],
+                "base_url_hint": values[2],
+            }
+            for protocol_id, values in ai.API_PROTOCOLS.items()
+        ],
         "providers": [
             {"id": p, "label": ai.PROVIDERS[p][0], "models": ai.PROVIDERS[p][4]}
             for p in ai.PROVIDERS
@@ -2942,7 +2952,13 @@ def update_ai(request: Request, body: schemas.AICreate) -> dict[str, Any]:
         [m.strip() for m in models_str.split(",") if m.strip()] if models_str else []
     )
     try:
-        ai.save(provider, model_list, base_url, key if key else None)
+        ai.save(
+            provider,
+            model_list,
+            base_url,
+            key if key else None,
+            protocol_id=body.protocol,
+        )
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
@@ -2964,6 +2980,7 @@ def list_ai_models(
     provider = str(body.get("provider", "")).strip()
     key = str(body.get("key", "")).strip()
     base_url = str(body.get("base_url", "")).strip()
+    protocol_id = body.get("protocol")
     if not provider or provider not in ai.PROVIDERS:
         raise HTTPException(400, "Unknown provider")
     if base_url and not isHttpUrl(base_url):
@@ -2974,7 +2991,12 @@ def list_ai_models(
             raise HTTPException(400, "API key is required")
 
     try:
-        models = ai.list_models(provider, address=base_url, with_key=key)
+        models = ai.list_models(
+            provider,
+            address=base_url,
+            with_key=key,
+            protocol_id=str(protocol_id) if protocol_id is not None else None,
+        )
         return {"models": models}
     except ValueError as e:
         raise HTTPException(400, str(e)) from e

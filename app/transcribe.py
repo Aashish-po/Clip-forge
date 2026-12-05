@@ -405,7 +405,6 @@ def transcribe(
 ) -> list[dict[str, Any]]:
     """Returns [{'w': word, 's': start_sec, 'e': end_sec}, ...] for the whole audio, heard as `lang`.
     Speech is cut at quiet moments into 12-24 s pieces; silent pieces are skipped."""
-    global _remote_down_until
     lang = lang if fetch_model.known(lang) else fetch_model.DEFAULT
     words: list[dict[str, Any]] = []
     todo: list[tuple[int, int, NDArray[np.float32]]] = []

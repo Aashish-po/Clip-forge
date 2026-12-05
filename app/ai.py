@@ -4,7 +4,8 @@
     CLIPGRID_AI_PROVIDER   gemini | openai | xai | groq | openrouter | anthropic | ollama | custom
     CLIPGRID_AI_MODELS     one or more model ids, comma separated, tried in this order
     CLIPGRID_AI_KEY        your key (or CLIPGRID_AI_KEY_FILE, a file holding it)
-    CLIPGRID_AI_BASE_URL   only for "custom" (any service that speaks the OpenAI chat format), or to override
+    CLIPGRID_AI_BASE_URL   only for "custom", or to override
+    CLIPGRID_AI_PROTOCOL   custom endpoint protocol: openai_chat | openai_responses | gemini | anthropic
 
 Every service is asked for the same thing: JSON that follows a small schema. Gemini takes the schema directly.
 The others are told the schema in the prompt and asked for a JSON object, which works with any chat model.
@@ -13,6 +14,7 @@ One picture can also be shown (`see`), which is how the webcam is looked for on 
 cannot look at pictures answers with something else, and that is simply taken as "it did not look"."""
 
 import base64
+import ipaddress
 import json
 import os
 import re
@@ -21,6 +23,7 @@ import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypedDict
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -112,10 +115,52 @@ PROVIDERS: dict[str, tuple[str, str, str, str, str]] = {
         "https://learn.microsoft.com/azure/ai-services/openai/how-to/create-resource",
         "gpt-4o",
     ),
-    "custom": ("Custom (OpenAI-compatible)", "", "openai", "", ""),
+    "custom": ("Custom API endpoint", "", "openai", "", ""),
 }
 ALIASES = {"google": "gemini", "grok": "xai", "claude": "anthropic", "local": "ollama"}
 NO_KEY = {"ollama", "custom"}  # a model running on your own machine needs no key
+API_PROTOCOLS: dict[str, tuple[str, str, str]] = {
+    "openai_chat": (
+        "OpenAI Chat Completions",
+        "https://api.example.com/v1",
+        "ClipGrid fetches models from /models and sends prompts to /chat/completions.",
+    ),
+    "openai_responses": (
+        "OpenAI Responses",
+        "https://api.example.com/v1",
+        "ClipGrid fetches models from /models and sends prompts to /responses.",
+    ),
+    "gemini": (
+        "Google Gemini generateContent",
+        "https://generativelanguage.googleapis.com/v1beta",
+        "ClipGrid fetches models from /models and sends prompts to /models/{model}:generateContent.",
+    ),
+    "anthropic": (
+        "Anthropic Messages",
+        "https://api.anthropic.com/v1",
+        "ClipGrid fetches models from /models and sends prompts to /messages.",
+    ),
+}
+_PROTOCOL_ALIASES = {
+    "openai": "openai_chat",
+    "chat_completions": "openai_chat",
+    "responses": "openai_responses",
+    "gemini_api": "gemini",
+    "generate_content": "gemini",
+    "anthropic_messages": "anthropic",
+}
+
+
+def _protocol_id(provider_id: str, value: str | None = None) -> str:
+    if provider_id != "custom":
+        how = PROVIDERS.get(provider_id, ("", "", "openai", "", ""))[2]
+        return {"gemini": "gemini", "anthropic": "anthropic"}.get(how, "openai_chat")
+    selected = str(value or "openai_chat").strip().lower()
+    selected = _PROTOCOL_ALIASES.get(selected, selected)
+    if selected not in API_PROTOCOLS:
+        raise ValueError("Choose a supported API protocol.")
+    return selected
+
 
 # ---------------------------------------------------------------- the settings in use
 _lock = threading.Lock()
@@ -144,13 +189,17 @@ def _from_dashboard() -> dict[str, Any]:
 
 
 def current() -> dict[str, Any]:
-    """Provider, models, address and key: what the dashboard saved, or else what .env says."""
+    """Provider, protocol, models, address and key: dashboard settings, or else .env."""
     d = _from_dashboard()
     p = str(d.get("provider") or config.AI_PROVIDER or "").strip().lower()
     raw_models = d.get("models") if d.get("provider") else config.AI_MODELS
     models_list = [str(m) for m in raw_models] if isinstance(raw_models, list) else []
+    raw_protocol = d.get("protocol") if d.get("provider") else config.AI_PROTOCOL
     return {
         "provider": ALIASES.get(p, p),
+        "protocol": _protocol_id(
+            ALIASES.get(p, p), str(raw_protocol) if raw_protocol else None
+        ),
         "models": models_list,
         "base_url": (
             str(d.get("base_url") or "")
@@ -165,6 +214,10 @@ def current() -> dict[str, Any]:
 
 def provider() -> str:
     return str(current()["provider"])
+
+
+def protocol() -> str:
+    return str(current()["protocol"])
 
 
 def models() -> list[str]:
@@ -187,6 +240,35 @@ def base_url() -> str:
     )
 
 
+def validate_endpoint_url(address: str) -> str:
+    """Require TLS for remote AI endpoints; permit plain HTTP only on loopback."""
+    try:
+        parsed = urlsplit(address.strip())
+        host = parsed.hostname
+        parsed.port
+    except ValueError as e:
+        raise ValueError("Enter a valid AI endpoint URL.") from e
+    if (
+        not host
+        or parsed.scheme not in ("http", "https")
+        or parsed.username
+        or parsed.password
+    ):
+        raise ValueError("Enter a valid AI endpoint URL without embedded credentials.")
+    if parsed.scheme == "https":
+        return address
+    normalized_host = host.lower().rstrip(".")
+    try:
+        is_loopback = ipaddress.ip_address(normalized_host).is_loopback
+    except ValueError:
+        is_loopback = normalized_host == "localhost"
+    if not is_loopback:
+        raise ValueError(
+            "Use HTTPS for remote AI endpoints. HTTP is allowed only for localhost or a loopback IP."
+        )
+    return address
+
+
 def ready() -> bool:
     c = current()
     return bool(
@@ -206,6 +288,7 @@ def public() -> dict[str, Any]:
         "provider": c["provider"],
         "models": c["models"],
         "base_url": c["base_url"],
+        "protocol": c["protocol"],
         "has_key": bool(k),
         "key_hint": k[-4:] if len(k) >= 12 else "",
         "ready": ready(),
@@ -222,6 +305,15 @@ def public() -> dict[str, Any]:
             }
             for pid, v in PROVIDERS.items()
         ],
+        "protocols": [
+            {
+                "id": pid,
+                "label": values[0],
+                "base_url_example": values[1],
+                "base_url_hint": values[2],
+            }
+            for pid, values in API_PROTOCOLS.items()
+        ],
     }
 
 
@@ -230,9 +322,9 @@ def save(
     model_ids: str | Sequence[str] | None,
     address: str = "",
     new_key: str | None = None,
+    protocol_id: str | None = None,
 ) -> dict[str, Any]:
-    """Save the choice made in the dashboard. `new_key` None keeps the key that is already there (the page
-    never has it to send back); an empty string removes it."""
+    """Save dashboard settings. `new_key` None keeps the current key; an empty string removes it."""
     p = ALIASES.get(
         str(provider_id or "").strip().lower(), str(provider_id or "").strip().lower()
     )
@@ -258,18 +350,34 @@ def save(
             "A custom service needs its address, for example http://127.0.0.1:1234/v1"
         )
     old = current()
+    selected_protocol = _protocol_id(
+        p,
+        protocol_id
+        if protocol_id is not None
+        else (str(old["protocol"]) if old["provider"] == p else config.AI_PROTOCOL),
+    )
     k = (
         str(old.get("key") or "")
         if new_key is None and old["provider"] == p
         else str(new_key or "").strip()[:400]
     )
+    if addr:
+        validate_endpoint_url(addr)
     if not k and p not in NO_KEY:
         raise ValueError("Paste the key for this service.")
     with _lock:
         f = _file()
         tmp = f.with_suffix(".tmp")
         tmp.write_text(
-            json.dumps({"provider": p, "models": ms, "base_url": addr, "key": k}),
+            json.dumps(
+                {
+                    "provider": p,
+                    "protocol": selected_protocol,
+                    "models": ms,
+                    "base_url": addr,
+                    "key": k,
+                }
+            ),
             encoding="utf-8",
         )
         try:
@@ -285,6 +393,7 @@ def list_models(
     provider_id: str | None = None,
     address: str | None = None,
     with_key: str | None = None,
+    protocol_id: str | None = None,
 ) -> list[str]:
     """The model ids a service offers, so the settings page can show a list to pick from."""
     c = current()
@@ -300,10 +409,20 @@ def list_models(
     )
     if not base:
         raise ValueError("Enter the service's address first.")
-    how = PROVIDERS[p][2]
+    validate_endpoint_url(base)
+    how = _protocol_id(
+        p,
+        protocol_id
+        if protocol_id is not None
+        else (str(c["protocol"]) if c["provider"] == p else config.AI_PROTOCOL),
+    )
     if how == "gemini":
+        models_url = base if p == "gemini" else f"{base}/models"
         r = httpx.get(
-            base, params={"pageSize": 200}, headers={"x-goog-api-key": k}, timeout=20
+            models_url,
+            params={"pageSize": 200},
+            headers={"x-goog-api-key": k} if k else {},
+            timeout=20,
         )
     elif how == "anthropic":
         r = httpx.get(
@@ -594,10 +713,16 @@ def call(
 
     `timeout` is how long one answer may take. A live stream passes a short one, because a slow
     answer must not stop the recording."""
-    how = PROVIDERS[provider()][2]
-    return {"gemini": _gemini, "openai": _openai, "anthropic": _anthropic}[how](
-        model, prompt, schema, timeout
-    )
+    try:
+        validate_endpoint_url(base_url())
+    except ValueError as e:
+        raise AIError(str(e)) from e
+    return {
+        "gemini": _gemini,
+        "openai_chat": _openai,
+        "openai_responses": _openai_responses,
+        "anthropic": _anthropic,
+    }[protocol()](model, prompt, schema, timeout)
 
 
 def see(
@@ -610,9 +735,13 @@ def see(
     it. The picture is a JPEG, passed as base64 inside the ordinary message."""
     if not ready() or not image or not models():
         return "", 0, 0
+    try:
+        validate_endpoint_url(base_url())
+    except ValueError as e:
+        raise AIError(str(e)) from e
     model = models()[0]
     b64 = base64.b64encode(image).decode()
-    how = PROVIDERS[provider()][2]
+    how = protocol()
     if how == "gemini":
         gem_body: dict[str, Any] = {
             "contents": [
@@ -626,7 +755,7 @@ def see(
             ]
         }
         r = httpx.post(
-            f"{base_url()}/{_gem(model)}:generateContent",
+            _gemini_url(model),
             json=gem_body,
             headers={"x-goog-api-key": key()},
             timeout=timeout or 120,
@@ -677,6 +806,39 @@ def see(
         )
         u = data.get("usage") or {}
         return text, int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)
+    if how == "openai_responses":
+        headers = {"Authorization": f"Bearer {key()}"} if key() else {}
+        body = {
+            "model": model,
+            "input": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "input_text", "text": prompt},
+                        {
+                            "type": "input_image",
+                            "image_url": "data:image/jpeg;base64," + b64,
+                        },
+                    ],
+                }
+            ],
+            "store": False,
+        }
+        r = httpx.post(
+            f"{base_url()}/responses",
+            json=body,
+            headers=headers,
+            timeout=timeout or 120,
+        )
+        if r.status_code != 200:
+            _fail(r, model)
+        data = r.json()
+        usage_data = data.get("usage") or {}
+        return (
+            _responses_text(data),
+            int(usage_data.get("input_tokens") or 0),
+            int(usage_data.get("output_tokens") or 0),
+        )
     headers = {"Authorization": f"Bearer {key()}"} if key() else {}
     oai_body: dict[str, Any] = {
         "model": model,
@@ -714,13 +876,20 @@ def _gem(model: str) -> str:
     return model.removeprefix("models/")
 
 
+def _gemini_url(model: str) -> str:
+    root = base_url()
+    if provider() != "gemini":
+        root += "/models"
+    return f"{root}/{_gem(model)}:generateContent"
+
+
 def _gemini(
     model: str,
     prompt: str,
     schema: Mapping[str, Any],
     timeout: float | None = None,
 ) -> tuple[Any, int, int]:
-    url = f"{base_url()}/{_gem(model)}:generateContent"
+    url = _gemini_url(model)
     headers = {"x-goog-api-key": key()}
     body: dict[str, Any] = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -792,6 +961,29 @@ def _openai_body(r: httpx.Response) -> dict[str, Any]:
                     msg["content"] = args
                     break
     return data
+
+
+def _responses_text(data: Mapping[str, Any]) -> str:
+    direct = data.get("output_text")
+    if isinstance(direct, str):
+        return direct
+    parts: list[str] = []
+    output = data.get("output")
+    if isinstance(output, list):
+        for item in output:
+            if not isinstance(item, Mapping):
+                continue
+            content = item.get("content")
+            if not isinstance(content, list):
+                continue
+            for block in content:
+                if (
+                    isinstance(block, Mapping)
+                    and block.get("type") == "output_text"
+                    and isinstance(block.get("text"), str)
+                ):
+                    parts.append(str(block["text"]))
+    return "".join(parts)
 
 
 def _from_events(text: str) -> dict[str, Any]:
@@ -882,6 +1074,36 @@ def _openai(
         _parse(msg.get("content")),
         int(u.get("prompt_tokens") or 0),
         int(u.get("completion_tokens") or 0),
+    )
+
+
+def _openai_responses(
+    model: str,
+    prompt: str,
+    schema: Mapping[str, Any],
+    timeout: float | None = None,
+) -> tuple[Any, int, int]:
+    headers = {"Authorization": f"Bearer {key()}"} if key() else {}
+    body: dict[str, Any] = {
+        "model": model,
+        "input": _wrapped(prompt, schema),
+        "text": {"format": {"type": "json_object"}},
+        "store": False,
+    }
+    url = f"{base_url()}/responses"
+    r = httpx.post(url, json=body, headers=headers, timeout=timeout or 180)
+    if r.status_code in (400, 422):
+        body.pop("text")
+        body.pop("store")
+        r = httpx.post(url, json=body, headers=headers, timeout=timeout or 180)
+    if r.status_code != 200:
+        _fail(r, model)
+    data = r.json()
+    u = data.get("usage") or {}
+    return (
+        _parse(_responses_text(data)),
+        int(u.get("input_tokens") or 0),
+        int(u.get("output_tokens") or 0),
     )
 
 
