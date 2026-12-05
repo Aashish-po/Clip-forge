@@ -735,6 +735,8 @@ def _logo_room(size: int, replaced: int) -> None:
 
 def set_logo(key: str, data: bytes) -> dict[str, Any]:
     with _write_lock:
+        if not re.fullmatch(r"[0-9a-f]{8}", key):
+            raise NotFound(key)
         if _own_row(key) is None:
             raise NotFound(key)
         if not data:
