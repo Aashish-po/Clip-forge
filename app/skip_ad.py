@@ -274,8 +274,20 @@ def _fetch(u: str) -> str:
         or not any(host.endswith(h) for h in HOSTS)
     ):
         raise ValueError("refused")
+    canonical = urllib.parse.urlunsplit(
+        (
+            parsed.scheme,
+            parsed.hostname,
+            parsed.path or "",
+            parsed.query or "",
+            parsed.fragment or "",
+        )
+    )
     resp = httpx.get(
-        u, timeout=10, headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=False
+        canonical,
+        timeout=10,
+        headers={"User-Agent": "Mozilla/5.0"},
+        follow_redirects=False,
     )
     resp.raise_for_status()
     return resp.text
