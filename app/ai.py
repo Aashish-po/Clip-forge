@@ -109,6 +109,8 @@ def _fallback_get(provider_id: str) -> str:
         if isinstance(loaded, dict):
             return str(loaded.get(_keyring_name(provider_id)) or "")
     except (InvalidToken, OSError, ValueError):
+        # Best-effort read: malformed, undecryptable, or unreadable fallback
+        # store means no usable key is available for this provider.
         pass
     return ""
 
@@ -121,6 +123,8 @@ def _keyring_set(provider_id: str, key: str) -> None:
             keyring.set_password(_KEYRING_SERVICE, _keyring_name(provider_id), key)
             return
         except (KeyringError, RuntimeError):
+            # Keychain unavailable for this provider; fall back to the
+            # encrypted store alongside ai.json.
             pass
     _fallback_set(provider_id, key)
 
@@ -132,6 +136,8 @@ def _keyring_get(provider_id: str) -> str:
             if val:
                 return str(val)
         except (KeyringError, RuntimeError):
+            # Keychain read failed for this provider; fall back to the
+            # encrypted store alongside ai.json.
             pass
     return _fallback_get(provider_id)
 
@@ -141,6 +147,8 @@ def _keyring_delete(provider_id: str) -> None:
         try:
             keyring.delete_password(_KEYRING_SERVICE, _keyring_name(provider_id))
         except (KeyringError, RuntimeError):
+            # Keychain delete failed for this provider; clearing the
+            # fallback entry below keeps the key out of both stores.
             pass
     _fallback_set(provider_id, "")
 
@@ -361,10 +369,14 @@ def _from_dashboard() -> dict[str, Any]:
                 try:
                     os.chmod(tmp, 0o600)
                 except OSError:
+                    # Best effort only: on some platforms/filesystems chmod
+                    # may fail. Keep going so config persistence proceeds.
                     pass
                 tmp.replace(f)
                 at = f.stat().st_mtime_ns
             except OSError:
+                # Failed to rewrite ai.json without the legacy key; the
+                # file keeps its existing contents.
                 pass
 
         _saved.update(at=at, data=data)
