@@ -182,9 +182,12 @@ def _load_sherpa() -> Any:
     if pkg is None:
         raise first
     buf = ctypes.create_unicode_buffer(1024)
-    if ctypes.windll.kernel32.GetShortPathNameW(str(pkg.parent), buf, 1024) and len(
-        buf.value
-    ) < len(str(pkg.parent)):
+    windll = getattr(ctypes, "windll", None)
+    if (
+        windll is not None
+        and windll.kernel32.GetShortPathNameW(str(pkg.parent), buf, 1024)
+        and len(buf.value) < len(str(pkg.parent))
+    ):
         mod = load_from(buf.value)
         if mod:
             return mod

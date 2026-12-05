@@ -633,7 +633,7 @@ def list_models(
     )
     if not base:
         raise ValueError("Enter the service's address first.")
-    validate_endpoint_url(base)
+    base = validate_endpoint_url(base)
     how = _protocol_id(
         p,
         protocol_id
