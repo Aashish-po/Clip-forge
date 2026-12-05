@@ -534,6 +534,7 @@ def _resolve_ai_base(
             ipaddress.ip_address(host)
             is_loopback = ipaddress.ip_address(host).is_loopback
         except ValueError:
+            # host is a hostname, not an IP address; is_loopback stays False
             pass
 
     if not is_loopback:
