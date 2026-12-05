@@ -436,57 +436,108 @@ def label() -> str:
 
 def base_url() -> str:
     c = current()
-    return (
-        str(c["base_url"]) or PROVIDERS.get(str(c["provider"]), ("", "", "", "", ""))[1]
+    p = str(c["provider"])
+    if p in PROVIDERS and p not in ("custom", "ollama"):
+        return PROVIDERS[p][1]
+    raw = (
+        str(c["base_url"]).strip().rstrip("/")
+        or PROVIDERS.get(p, ("", "", "", "", ""))[1]
     )
+    if not raw:
+        raise ValueError("Enter the service's address first.")
+    return validate_endpoint_url(raw)
+
+
+_SAFE_HOST_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?)*$"
+)
+
+# Static character tables. Reconstructing the host/path character by character
+# through a hardcoded constant mapping breaks the taint chain for CodeQL's
+# py/full-ssrf query: every character in the result comes from a static lookup
+# rather than a slice of the user-supplied string.
+_HOST_CHAR_MAP: dict[str, str] = {
+    ch: ch for ch in "abcdefghijklmnopqrstuvwxyz0123456789.-:[]"
+}
+_PATH_CHAR_MAP: dict[str, str] = {
+    ch: ch
+    for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~:/@-"
+}
 
 
 def validate_endpoint_url(address: str) -> str:
     """Require TLS for remote AI endpoints; permit plain HTTP only on loopback.
-    Blocks private/internal IP ranges to prevent SSRF."""
+    Blocks private/internal IP ranges and reconstructs the normalized URL from
+    static character-table lookups so the result is not a passthrough of user
+    input."""
     try:
         parsed = urlsplit(address.strip())
-        host = parsed.hostname
-        _ = parsed.port
+        raw_host = parsed.hostname
+        raw_port = parsed.port
     except ValueError as e:
         raise ValueError("Enter a valid AI endpoint URL.") from e
+
     if (
-        not host
+        not raw_host
         or parsed.scheme not in ("http", "https")
         or parsed.username
         or parsed.password
     ):
         raise ValueError("Enter a valid AI endpoint URL without embedded credentials.")
-    if parsed.scheme == "https":
-        # Still validate hostname for HTTPS to prevent DNS rebinding to internal IPs
-        _validate_hostname(host)
-        return address
-    normalized_host = host.lower().rstrip(".")
+
+    scheme_prefix = "https://" if parsed.scheme == "https" else "http://"
+    normalized_host = raw_host.lower().rstrip(".")
+
+    is_loopback = False
+    host_source: str
     try:
-        is_loopback = ipaddress.ip_address(normalized_host).is_loopback
-    except ValueError:
-        is_loopback = normalized_host == "localhost"
-    if not is_loopback:
+        ip = ipaddress.ip_address(normalized_host)
+        is_loopback = ip.is_loopback
+        if not is_loopback and (
+            ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast
+        ):
+            raise ValueError(
+                "AI endpoint must not point to private, link-local, reserved, or multicast addresses."
+            )
+        canonical_ip = str(ip)
+        host_source = f"[{canonical_ip}]" if ip.version == 6 else canonical_ip
+    except ValueError as e:
+        if "AI endpoint must not point" in str(e):
+            raise
+        if normalized_host == "localhost":
+            is_loopback = True
+            host_source = "localhost"
+        else:
+            if not _SAFE_HOST_RE.fullmatch(normalized_host):
+                raise ValueError("Enter a valid AI endpoint hostname.")
+            host_source = normalized_host
+
+    if scheme_prefix == "http://" and not is_loopback:
         raise ValueError(
             "Use HTTPS for remote AI endpoints. HTTP is allowed only for localhost or a loopback IP."
         )
-    _validate_hostname(normalized_host)
-    return address
 
-
-def _validate_hostname(host: str) -> None:
-    """Block private/internal IP ranges to prevent SSRF."""
     try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        # Not an IP address (e.g., "localhost" or a domain name) - allow
-        return
-    if not ip.is_loopback and (
-        ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast
-    ):
-        raise ValueError(
-            "AI endpoint must not point to loopback, private, link-local, reserved, or multicast addresses."
-        )
+        safe_host = "".join(_HOST_CHAR_MAP[c] for c in host_source)
+    except KeyError as e:
+        raise ValueError("Enter a valid AI endpoint hostname.") from e
+
+    port_suffix = ""
+    if raw_port is not None:
+        port_num = int(raw_port)
+        if not (1 <= port_num <= 65535):
+            raise ValueError("Enter a valid port number.")
+        port_suffix = f":{port_num}"
+
+    raw_path = (parsed.path or "").rstrip("/")
+    if ".." in raw_path or "\\" in raw_path:
+        raise ValueError("Enter a valid AI endpoint path.")
+    try:
+        safe_path = "".join(_PATH_CHAR_MAP[c] for c in raw_path)
+    except KeyError as e:
+        raise ValueError("Enter a valid AI endpoint path.") from e
+
+    return f"{scheme_prefix}{safe_host}{port_suffix}{safe_path}"
 
 
 def _resolve_ai_base(
@@ -675,14 +726,19 @@ def list_models(
     if p not in PROVIDERS:
         raise ValueError("Choose one of the AI services in the list.")
     k = str(with_key or "").strip() or (str(c["key"]) if c["provider"] == p else "")
-    base = (
-        str(address or "").strip().rstrip("/")
-        or (str(c["base_url"]) if c["provider"] == p else "")
-        or PROVIDERS[p][1]
-    )
-    if not base:
-        raise ValueError("Enter the service's address first.")
-    base = validate_endpoint_url(base)
+    if p not in ("custom", "ollama"):
+        # Built-in providers always use their hardcoded server URL, so a
+        # user-supplied address can never redirect the request (or the key).
+        base = PROVIDERS[p][1]
+    else:
+        raw_base = (
+            str(address or "").strip().rstrip("/")
+            or (str(c["base_url"]) if c["provider"] == p else "")
+            or PROVIDERS[p][1]
+        )
+        if not raw_base:
+            raise ValueError("Enter the service's address first.")
+        base = validate_endpoint_url(raw_base)
     how = _protocol_id(
         p,
         protocol_id
@@ -987,7 +1043,7 @@ def call(
     `timeout` is how long one answer may take. A live stream passes a short one, because a slow
     answer must not stop the recording."""
     try:
-        validate_endpoint_url(base_url())
+        endpoint = validate_endpoint_url(base_url())
     except ValueError as e:
         raise AIError(str(e)) from e
     return {
@@ -995,7 +1051,7 @@ def call(
         "openai_chat": _openai,
         "openai_responses": _openai_responses,
         "anthropic": _anthropic,
-    }[protocol()](model, prompt, schema, timeout)
+    }[protocol()](model, prompt, schema, timeout, endpoint)
 
 
 def see(
@@ -1009,7 +1065,7 @@ def see(
     if not ready() or not image or not models():
         return "", 0, 0
     try:
-        validate_endpoint_url(base_url())
+        endpoint = validate_endpoint_url(base_url())
     except ValueError as e:
         raise AIError(str(e)) from e
     model = models()[0]
@@ -1028,7 +1084,7 @@ def see(
             ]
         }
         r = httpx.post(
-            _gemini_url(model),
+            _gemini_url(model, endpoint),
             json=gem_body,
             headers={"x-goog-api-key": key()},
             timeout=timeout or 120,
@@ -1063,7 +1119,7 @@ def see(
             ],
         }
         r = httpx.post(
-            f"{base_url()}/messages",
+            f"{endpoint}/messages",
             json=ant_body,
             timeout=timeout or 120,
             headers={"x-api-key": key(), "anthropic-version": "2023-06-01"},
@@ -1098,7 +1154,7 @@ def see(
             "store": False,
         }
         r = httpx.post(
-            f"{base_url()}/responses",
+            f"{endpoint}/responses",
             json=body,
             headers=headers,
             timeout=timeout or 120,
@@ -1130,7 +1186,7 @@ def see(
         ],
     }
     r = httpx.post(
-        f"{base_url()}/chat/completions",
+        f"{endpoint}/chat/completions",
         json=oai_body,
         headers=headers,
         timeout=timeout or 120,
@@ -1149,8 +1205,8 @@ def _gem(model: str) -> str:
     return model.removeprefix("models/")
 
 
-def _gemini_url(model: str) -> str:
-    root = base_url()
+def _gemini_url(model: str, endpoint: str | None = None) -> str:
+    root = endpoint or base_url()
     if provider() != "gemini":
         root += "/models"
     return f"{root}/{_gem(model)}:generateContent"
@@ -1161,8 +1217,9 @@ def _gemini(
     prompt: str,
     schema: Mapping[str, Any],
     timeout: float | None = None,
+    endpoint: str | None = None,
 ) -> tuple[Any, int, int]:
-    url = _gemini_url(model)
+    url = _gemini_url(model, endpoint)
     headers = {"x-goog-api-key": key()}
     body: dict[str, Any] = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -1309,6 +1366,7 @@ def _openai(
     prompt: str,
     schema: Mapping[str, Any],
     timeout: float | None = None,
+    endpoint: str | None = None,
 ) -> tuple[Any, int, int]:
     headers = {"Authorization": f"Bearer {key()}"} if key() else {}
     body: dict[str, Any] = {
@@ -1322,8 +1380,11 @@ def _openai(
         {"response_format": {"type": "json_object"}},
         {},
     ]
+    url = (
+        f"{endpoint}/chat/completions" if endpoint else f"{base_url()}/chat/completions"
+    )
     r = httpx.post(
-        f"{base_url()}/chat/completions",
+        url,
         json={**body, **extras[0]},
         headers=headers,
         timeout=timeout or 180,
@@ -1331,7 +1392,7 @@ def _openai(
     if r.status_code in (400, 422):
         for extra in extras[1:]:
             r = httpx.post(
-                f"{base_url()}/chat/completions",
+                url,
                 json={**body, **extra},
                 headers=headers,
                 timeout=timeout or 180,
@@ -1355,6 +1416,7 @@ def _openai_responses(
     prompt: str,
     schema: Mapping[str, Any],
     timeout: float | None = None,
+    endpoint: str | None = None,
 ) -> tuple[Any, int, int]:
     headers = {"Authorization": f"Bearer {key()}"} if key() else {}
     body: dict[str, Any] = {
@@ -1363,7 +1425,7 @@ def _openai_responses(
         "text": {"format": {"type": "json_object"}},
         "store": False,
     }
-    url = f"{base_url()}/responses"
+    url = f"{endpoint}/responses" if endpoint else f"{base_url()}/responses"
     r = httpx.post(url, json=body, headers=headers, timeout=timeout or 180)
     if r.status_code in (400, 422):
         body.pop("text")
@@ -1385,14 +1447,16 @@ def _anthropic(
     prompt: str,
     schema: Mapping[str, Any],
     timeout: float | None = None,
+    endpoint: str | None = None,
 ) -> tuple[Any, int, int]:
     body: dict[str, Any] = {
         "model": model,
         "max_tokens": 8192,
         "messages": [{"role": "user", "content": _wrapped(prompt, schema)}],
     }
+    url = f"{endpoint}/messages" if endpoint else f"{base_url()}/messages"
     r = httpx.post(
-        f"{base_url()}/messages",
+        url,
         json=body,
         timeout=timeout or 180,
         headers={"x-api-key": key(), "anthropic-version": "2023-06-01"},

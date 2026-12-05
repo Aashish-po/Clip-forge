@@ -36,7 +36,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: ui/package-lock.json
 
@@ -52,5 +52,16 @@ jobs:
         working-directory: ui
         run: npm ci
 
+      - name: Make audit script executable
+        run: chmod +x scripts/audit.sh
+
       - name: Run repository audit
-        run: bash scripts/audit.sh --strict
+        run: |
+          set -euo pipefail
+          echo "=== Environment ==="
+          echo "Python: $(python3 --version)"
+          echo "Node: $(node --version)"
+          echo "npm: $(npm --version)"
+          echo "PWD: $(pwd)"
+          echo "=== Running audit ==="
+          bash -euo pipefail scripts/audit.sh --strict
